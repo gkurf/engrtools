@@ -1,41 +1,32 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Imperial Fraction Calculator</title>
-  <link rel="stylesheet" href="styles.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Imperial Fraction Calculator</title>
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="stylesheet" href="../style.css">
 </head>
-
 <body>
-  <div class="input-section">
-    <h1>Imperial Fraction Calculator</h1>
-    <div class="input-row">
-      <div>
-        <label for="decimalInput">Decimal number:</label>
-        <input type="text" id="decimalInput" value="0.375" placeholder="e.g., 0.375">
-      </div>
-      <div>
-        <label for="maxDenominator">Maximum denominator:</label>
-        <select id="maxDenominator">
-          <!-- Options will be populated by JavaScript -->
-        </select>
-      </div>
+<h1>Imperial Fraction Calculator</h1>
+<main class="wrap">
+  <section class="pan" aria-label="Input">
+    <div class="fr-in">
+      <label class="f"><span>Length</span><input type="text" id="decimalInput" value="0.375" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="e.g. 0.375, 1 1/4, 5' 3 1/2&quot;, 25 mm"
+        title="Decimals, fractions or mixed numbers (3/8, 1 1/4, 1-1/4).&#10;Inches: no unit, &quot;, in, in.&#10;Also ft or ', yd, mm, cm, m, and feet-inches like 5' 3 1/2&quot;."></label>
+      <label class="f"><span>Max denominator</span><select id="maxDenominator"></select></label>
     </div>
-    <div id="errorPanel" class="error-panel"></div>
-  </div>
-
-  <div id="results" class="fraction-grid"></div>
-
-  <div id="ruler-container" class="ruler-container">
-    <div id="ruler" class="ruler"></div>
-  </div>
-
-  <script src="Constants.js"></script>
-  <script src="Frac.js"></script>
-  <script src="Ruler.js"></script>
-  <script src="script.js"></script>
+    <div class="note" id="note"></div>
+    <div class="sums" id="errorPanel"></div>
+  </section>
+  <div id="results" class="fgrid"></div>
+  <div id="ruler-container" class="ruler-box"><div id="ruler" class="ruler"></div></div>
+</main>
+<footer class="foot">&copy; 2026 Gabriel Kurfman</footer>
+<script src="../parse.js"></script>
+<script src="Constants.js"></script>
+<script src="Frac.js"></script>
+<script src="Ruler.js"></script>
+<script src="script.js"></script>
 </body>
-
 </html>

@@ -1,119 +1,32 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Engineering Tools Hub</title>
-    <style>
-        body {
-            font-family: system-ui, -apple-system, sans-serif;
-            max-width: 1000px;
-            margin: 20px auto;
-            padding: 20px;
-            background: #f9f9f9;
-            font-size: 14px;
-        }
-
-        .header {
-            text-align: center;
-            margin-bottom: 2rem;
-            padding: 2rem;
-            background: white;
-            border-radius: 8px;
-            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-        }
-
-        h1 {
-            margin: 0;
-            font-size: 2rem;
-            color: #2c3e50;
-        }
-
-        .subtitle {
-            color: #666;
-            margin-top: 0.5rem;
-        }
-
-        .tools-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-            gap: 1.5rem;
-            padding: 1rem;
-        }
-
-        .tool-card {
-            background: white;
-            border-radius: 8px;
-            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-            transition: transform 0.2s, box-shadow 0.2s;
-            overflow: hidden;
-            display: flex;
-            flex-direction: column;
-            text-decoration: none;
-            color: inherit;
-        }
-
-        .tool-card:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
-        }
-
-        .tool-icon {
-            background: #4CAF50;
-            color: white;
-            padding: 1.5rem;
-            text-align: center;
-            font-size: 2rem;
-        }
-
-        .tool-content {
-            padding: 1.5rem;
-        }
-
-        .tool-title {
-            font-size: 1.2rem;
-            font-weight: bold;
-            margin: 0 0 0.5rem 0;
-            color: #2c3e50;
-        }
-
-        .tool-description {
-            color: #666;
-            font-size: 0.9rem;
-            line-height: 1.4;
-        }
-    </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Engineering Tools</title>
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div class="header">
-        <h1>Engineering Tools Hub</h1>
-        <p class="subtitle">A collection of calculators and utilities for engineers</p>
-    </div>
-
-    <div class="tools-grid">
-        <a href="./fraction/" class="tool-card">
-            <div class="tool-icon">📏</div>
-            <div class="tool-content">
-                <h2 class="tool-title">Imperial Fraction Calculator</h2>
-                <p class="tool-description">Convert decimal numbers to imperial fractions.</p>
-            </div>
-        </a>
-
-        <a href="./rpm/" class="tool-card">
-          <div class="tool-icon">🔄</div>
-          <div class="tool-content">
-              <h2 class="tool-title">RPM Visualizer</h2>
-              <p class="tool-description">See angular speeds animated.</p>
-          </div>
-      </a>
-
-      <a href="https://www.latexformatter.com" target="_blank" rel="noopener noreferrer" class="tool-card">
-            <div class="tool-icon">📝</div>
-            <div class="tool-content">
-                <h2 class="tool-title">LaTeX Formatter</h2>
-                <p class="tool-description">Type mathematical formulas and algorithms. (Note: external website)</p>
-            </div>
-        </a>
-    </div>
+<h1>Engineering Tools</h1>
+<main class="tools">
+  <a class="tool" href="./fraction/">
+    <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="13" width="36" height="14" rx="1"/><path d="M7 27v-6M12 27v-4M17 27v-8M22 27v-4M27 27v-6M32 27v-4"/></svg>
+    <div><h2>Fraction Calculator</h2><p>Decimals, metric or feet to the nearest imperial fraction.</p></div>
+  </a>
+  <a class="tool" href="./rpm/">
+    <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="20" cy="20" r="16"/><path d="M20 20h16"/><path d="M20 20 31.3 8.7" stroke="#d9370f"/><path d="M28 20a8 8 0 0 0-2.3-5.7" stroke="#d9370f"/><circle cx="20" cy="20" r="1.5" fill="currentColor"/></svg>
+    <div><h2>Angle &amp; RPM Visualizer</h2><p>Convert angles and rotation speeds and see them drawn or animated.</p></div>
+  </a>
+  <a class="tool" href="./cam/">
+    <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="20" cy="20" r="17"/><path d="M20 9c7 0 10 4 10 10s-4 12-10 12-9-5-9-11 2-11 9-11Z" stroke="#d9370f" stroke-dasharray="3 2"/><circle cx="20" cy="20" r="1.5" fill="currentColor"/></svg>
+    <div><h2>Cam Designer</h2><p>Kinematic charts and DXF export for grooved cams with roller followers.</p></div>
+  </a>
+  <a class="tool" href="https://www.latexformatter.com" target="_blank" rel="noopener noreferrer">
+    <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M29 9H11l9 11-9 11h18"/></svg>
+    <div><h2>LaTeX Formatter ↗</h2><p>Type mathematical formulas and algorithms.</p></div>
+  </a>
+</main>
+<footer class="foot">&copy; 2026 Gabriel Kurfman</footer>
 </body>
 </html>
