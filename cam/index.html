@@ -14,7 +14,7 @@
 <div class="lcol">
   <section class="pan" aria-label="Inputs">
     <div class="g3">
-      <label class="f"><span title="Twice the distance from cam centre to roller centre at s = 0">Base Ø, 2c (in)</span><input id="cD" class="len" type="text" inputmode="decimal" placeholder="e.g. 7/8"></label>
+      <label class="f"><span title="Twice the distance from cam center to roller center at s = 0">Base Ø, 2c (in)</span><input id="cD" class="len" type="text" inputmode="decimal" placeholder="e.g. 7/8"></label>
       <label class="f"><span>e, offset (in)</span><input id="e" class="len" type="text" inputmode="decimal" placeholder="e.g. 7/8"></label>
       <label class="f"><span>Roller Ø (in)</span><input id="rD" class="len" type="text" inputmode="decimal" placeholder="e.g. 7/8"></label>
       <label class="f"><span>Cam OD (in)</span><input id="od" class="len" type="text" inputmode="decimal" placeholder="auto" title="Leave blank for auto"></label>
@@ -175,7 +175,7 @@ function compute(eff){
   segs.forEach((sg,si)=>{if(sg.law==='par'&&sg.h!==0){const mid=sg.p0+(sg.p1-sg.p0)/2;const k=pts.findIndex((q,ix)=>ix>sg.i0&&q.seg===si&&Math.abs(q.p-mid)<1e-6);
     if(k>0)kps.push({p:mid,dv:0,da:pts[k+1].a-pts[k].a,jv:false,ja:true})}});
   let minRho=Infinity,minRhoP=0;pts.forEach(q=>{if(q.rho<minRho){minRho=q.rho;minRhoP=q.p}});
-  // groove wall extents (radius from cam centre)
+  // groove wall extents (radius from cam center)
   let woMax=0,wiMin=Infinity;pts.forEach(q=>{const g=camPt(q.p,st.c+q.s,q.d1);woMax=Math.max(woMax,Math.hypot(...g.o));wiMin=Math.min(wiMin,Math.hypot(...g.i))});
   if(st.mode==='osc'){const a=pts[0],z=pts[pts.length-1];for(const q of [a,z]){const R0=Math.hypot(...camPt(q.p,st.c+q.s,q.d1).p);woMax=Math.max(woMax,R0+st.rr);wiMin=Math.min(wiMin,R0-st.rr)}}
   return {pts,segs,kps,tot,minS:Math.min(...pts.map(q=>q.s)),denomBad:pts.some(q=>q.s+st.c<=0),minRho,minRhoP,woMax,wiMin};
@@ -300,7 +300,7 @@ function buildAnim(){
   AG={cam:$('camG'),fols:fth.map((th,i)=>({th,g:$('folG'+i)})),arr:$('arr'),kpl:$('kpl'),fnum:$('fnum'),mids,Rp0:vis*k,cx,cy,La,stemTop:stemL,S:(x,y)=>{const [u,v]=VX(x,y);return [cx+k*u,cy-k*v]}};
 }
 function drawOverlay(qs){
-  // common normal through each roller centre, and follower numbers at the stem tips
+  // common normal through each roller center, and follower numbers at the stem tips
   const r=st.rr,e=st.e,L=AG.La,multi=qs.length>1;let arr='',num='';
   qs.forEach((q,i)=>{const th=AG.fols[i].th*PI/180,co=Math.cos(th),si=Math.sin(th),rot=(x,y)=>AG.S(x*co-y*si,x*si+y*co);
     const yc=st.c+q.s,Nx=-(q.d1-e),Ny=yc,m=Math.hypot(Nx,Ny)||1,nx=Nx/m,ny=Ny/m,nl=r+.55*L;

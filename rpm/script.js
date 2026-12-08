@@ -1,6 +1,6 @@
 {
 const $ = id => document.getElementById(id);
-const PI = Math.PI, C = 150, R = 112; // dial centre and radius in viewBox units
+const PI = Math.PI, C = 150, R = 112; // dial center and radius in viewBox units
 const neg = s => s.replace(/^-/, '−');
 const fmtN = (v, p = 7) => Math.abs(v) < 1e-10 ? '0' : neg(String(+v.toPrecision(p)));
 const P = (r, deg) => [C + r * Math.cos(deg * PI / 180), C - r * Math.sin(deg * PI / 180)]; // y up, CCW positive
