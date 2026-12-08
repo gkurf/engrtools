@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="favicon.ico">
+  <title>LaTeX Formatter</title>
+</head>
+
+<body>
+  <div class="title-bar">LaTeX Formatter</div>
+
+  <div class="panel-wrapper">
+    <div class="container">
+      <div class="panel">
+        <div class="panel-header">Plain Text Input</div>
+        <textarea id="raw-input" placeholder="Type your equation or algorithm here..."></textarea>
+        <div id="toolbar" class="toolbar">
+          <!-- Toolbar content will be dynamically generated -->
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">Formatted Output</div>
+        <div id="preview" class="preview-area"></div>
+        <textarea id="output" class="output hidden"></textarea>
+        <div class="delimiter-panel">
+          <fieldset>
+            <legend>Line Delimiters</legend>
+            <div class="radio-group">
+              <label>
+                <input type="radio" name="delimiter" value="gradescope" checked>
+                Gradescope ($$ $$)
+              </label>
+              <label>
+                <input type="radio" name="delimiter" value="single">
+                Single $
+              </label>
+              <label>
+                <input type="radio" name="delimiter" value="none">
+                No $
+              </label>
+            </div>
+          </fieldset>
+        </div>
+        <div class="controls-panel">
+          <fieldset>
+            <legend>Output</legend>
+            <div class="controls-group">
+              <div class="checkbox-group">
+                <label>
+                  <input type="checkbox" id="line-numbers" checked>
+                  Line Numbers
+                </label>
+                <label>
+                  <input type="checkbox" id="algorithm-auto-format" checked>
+                  Algorithm Auto-Format
+                </label>
+              </div>
+              <button class="copy-button" onclick="copyToClipboard()">Copy Raw Output to Clipboard</button>
+            </div>
+          </fieldset>
+        </div>
+      </div>
+
+      <div class="panel full-width-panel">
+        <div class="panel-header"></div>
+        <div class="about-section">
+          <h2>About</h2>
+          <p>This formatter tool converts plaintext equations and algorithms into LaTeX format, specifically designed
+            for Gradescope assignments with LaTeX enabled and similar platforms.</p>
+
+          <h3>Basic Usage</h3>
+          <ul>
+            <li>Type or paste your content in the left panel</li>
+            <li>Use the toolbar buttons below to insert common LaTeX symbols and formatting</li>
+            <li>The right panel shows a live preview of how your content will appear</li>
+            <li>Click on the preview area to see the raw LaTeX code</li>
+            <li>Use the "Copy Raw Output to Clipboard" button to copy the formatted LaTeX</li>
+          </ul>
+          <div id="bigO-examples"></div>
+
+          <h3>Algorithm Auto-Format Features</h3>
+          <p>When "Algorithm Auto-Format" is enabled, the formatter automatically formats different types of keywords:
+          </p>
+          <div id="keywords-examples"></div>
+          <div id="algorithm-examples"></div>
+
+          <h3>Additional Features</h3>
+          <ul>
+            <li>Line Numbers: Toggle line numbers in the output</li>
+            <li>Common Substitutions: Automatically converts
+              <div id="substitutions-examples"></div>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+  <script type="text/javascript" src="config.js"></script>
+  <script type="text/javascript" src="functions.js"></script>
+  <script type="text/javascript" src="examples.js"></script>
+
+</body>
+
+</html>

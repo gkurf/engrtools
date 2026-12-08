@@ -54,7 +54,7 @@ function createRuler(ruler, min, max, tickDepth, labelDepth, highlighted = NaN) 
         } else {
             label = ``;
         }
-        createTickMark(ruler, normalizedWhole, 1, label, '#666', '#666');
+        createTickMark(ruler, normalizedWhole, 1, label, '#111', '#111');
 
         if (whole === max) break;
 
@@ -69,13 +69,17 @@ function createRuler(ruler, min, max, tickDepth, labelDepth, highlighted = NaN) 
                     label = '';
                 }
 
-                createTickMark(ruler, position, tickHeight, label, '#666', '#666', 'vert');
+                createTickMark(ruler, position, tickHeight, label, '#666', '#666', 'vert', 1);
             }
         }
     }
 
     if (!isNaN(highlighted)) {
-        createTickMark(ruler, normalizedHighlight, 1, highlighted.toString(), '#4CAF50', '#4CAF50', 'horiz', 3);
+        createTickMark(ruler, normalizedHighlight, 1, String(+highlighted.toFixed(6)), '#d9370f', '#d9370f', 'horiz', 2);
+        // keep the highlighted value's label inside the ruler near either end
+        const labels = ruler.querySelectorAll('.tick-label'), hl = labels[labels.length - 1];
+        if (normalizedHighlight > 0.85) hl.style.transform = 'translate(-100%)';
+        else if (normalizedHighlight < 0.15) hl.style.transform = 'translate(0)';
         createBallIndicator(ruler, normalizedHighlight);
     }
 }

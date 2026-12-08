@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Closed-Track Cam Designer</title>
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="stylesheet" href="../style.css">
+<script src="../parse.js"></script>
+</head>
+<body>
+<h1>Closed-Track Cam Designer</h1>
+<main class="main">
+<div class="lcol">
+  <section class="pan" aria-label="Inputs">
+    <div class="g3">
+      <label class="f"><span title="Twice the distance from cam centre to roller centre at s = 0">Base Ø, 2c (in)</span><input id="cD" class="len" type="text" inputmode="decimal" placeholder="e.g. 7/8"></label>
+      <label class="f"><span>e, offset (in)</span><input id="e" class="len" type="text" inputmode="decimal" placeholder="e.g. 7/8"></label>
+      <label class="f"><span>Roller Ø (in)</span><input id="rD" class="len" type="text" inputmode="decimal" placeholder="e.g. 7/8"></label>
+      <label class="f"><span>Cam OD (in)</span><input id="od" class="len" type="text" inputmode="decimal" placeholder="auto" title="Leave blank for auto"></label>
+    </div>
+
+    <div class="g2" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)">
+      <label class="f"><span>Cam motion</span><select id="mode">
+        <option value="full">Full 360° revolution</option>
+        <option value="rep">Repeat N times / rev</option>
+        <option value="osc">Oscillate back and forth</option>
+      </select></label>
+      <label class="f" id="repBox"><span>Repeats N</span><input id="N" type="number" min="1" max="12" step="1"></label>
+    </div>
+    <table class="ph">
+      <thead><tr><th>Phase</th><th title="Absolute cam angle at which this phase ends">Ends ψ (°)</th><th>Δs (in)</th><th>Transition</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <button class="btn add" id="add" type="button" aria-label="Add phase" title="Add phase">+</button>
+    <div class="sums" id="sums"></div>
+  </section>
+  <div class="anim">
+    <div class="ctlrow" style="font-size:12px;color:var(--mut);padding:2px 2px 6px">
+      <label style="display:flex;gap:6px;align-items:center">Followers <select id="nf" style="width:auto">
+        <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+      <span class="seg" role="group" aria-label="Show cam part" id="part">
+        <button type="button" data-part="inner" aria-pressed="true" title="Core: the cam inside the groove (drives the roller outward)">Core</button><button type="button" data-part="outer" aria-pressed="false" title="Ring: the outer cam outside the groove (drives the roller inward)">Ring</button><button type="button" data-part="both" aria-pressed="false" title="Complete grooved (positive-drive) cam">Full</button>
+      </span>
+      <span id="nfNote"></span>
+    </div>
+    <div class="afig"><svg id="anim" role="img" aria-label="Cam groove profile under a translating roller follower"></svg></div>
+    <div class="sums" id="sizes" style="padding:8px 2px 2px;border-top:1px solid var(--line)"></div>
+  </div>
+  <section class="pan" aria-label="Export">
+    <h2>DXF export</h2>
+    <div class="ctlrow">
+      <button class="btn" id="dxf" type="button">Download DXF</button>
+      <label style="font-size:12px;display:flex;gap:4px;align-items:center"><input type="checkbox" id="incP" checked> Include pitch curve</label>
+    </div>
+    <div class="sums" id="xmsg"></div>
+  </section>
+</div>
+
+<div class="rgt">
+  <div class="bar">
+    <label class="f psi"><span>ψ, cam angle <b id="aPsi" class="num" style="color:var(--ink)"></b></span><input type="range" id="scrub" min="0" max="360" step="0.25" value="0"></label>
+    <label class="f spd"><span>ψ′, cam speed (rpm)</span><span class="ctlrow" style="flex-wrap:nowrap"><input type="range" id="spd" min="0" max="1500" step="1"><input type="number" id="rpm" min="0" step="1" style="width:4.5rem;flex:none"></span></label>
+    <button class="btn" id="play" type="button" style="min-width:5em">Pause</button>
+    <label class="f unit"><span>Derivatives</span><select id="unit">
+      <option value="rad">Per radian of cam</option>
+      <option value="time">Per second (uses ψ′)</option>
+    </select></label>
+  </div>
+  <div id="charts"></div>
+</div>
+</main>
+<footer class="foot">&copy; 2026 Gabriel Kurfman</footer>
+
+<script>
+{
+const PI=Math.PI;
+const LAWS={
+  dwell:{n:'Dwell',f:x=>[0,0,0,0]},
+  uv:{n:'Uniform vel.',f:x=>[x,1,0,0]},
+  par:{n:'Parabolic',f:x=>x<.5?[2*x*x,4*x,4,0]:[1-2*(1-x)**2,4*(1-x),-4,0]},
+  shm:{n:'Harmonic',f:x=>[(1-Math.cos(PI*x))/2,PI/2*Math.sin(PI*x),PI*PI/2*Math.cos(PI*x),-(PI**3)/2*Math.sin(PI*x)]},
+  cyc:{n:'Cycloidal',f:x=>[x-Math.sin(2*PI*x)/(2*PI),1-Math.cos(2*PI*x),2*PI*Math.sin(2*PI*x),4*PI*PI*Math.cos(2*PI*x)]}
+};
+
+/* parseLen, toFrac: ../parse.js (decimals, fractions, mixed numbers, arithmetic, ft/mm/cm/m) */
+// Defaults: [name, ends ψ (°), Δs (in), law]
+const DEF={cD:'1 1/2',e:'0',rD:'1/4',od:''};
+const T0=[['D1',90,'0','dwell'],['R1',180,'1/2','uv'],['D2',270,'0','dwell'],['R2',360,'-1/2','uv']];
+const $=id=>document.getElementById(id);
+const st={c:parseLen(DEF.cD)/2,e:parseLen(DEF.e),rr:parseLen(DEF.rD)/2,od:0,nf:1,part:'inner',rpm:10,unit:'rad',mode:'full',N:2,
+  ph:T0.map(r=>({n:r[0],end:r[1],hs:r[2],h:parseLen(r[2]),law:r[3]}))};
+
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=v=>{if(!isFinite(v))return '∞';const a=Math.abs(v);if(a<1e-8)return '0';if(a>=1e5||a<1e-4)return v.toExponential(2);if(a>=100)return v.toFixed(0);if(a>=10)return String(+v.toFixed(1));return String(+v.toFixed(3))};
+const r4=v=>+(+v).toFixed(4);
+
+/* ---------- inputs ---------- */
+const HINT='\nDecimals, fractions or mixed numbers (7/8, 1 1/4; a dash subtracts); units in, ft, mm, cm, m. ↑/↓ step 1/16″, Shift ¼″';
+const markLen=(el,v)=>{el.title=(isFinite(v)?`= ${+v.toFixed(5)} in`:'Not a valid length')+HINT};
+const bindLen=(id,set,ok=v=>true,blank)=>{const el=$(id);el.value=DEF[id];markLen(el,parseLen(DEF[id]));
+  el.addEventListener('input',()=>{if(blank!==undefined&&!el.value.trim()){el.classList.remove('inv');el.title='';set(blank);update();return}
+    const v=parseLen(el.value),good=isFinite(v)&&ok(v);el.classList.toggle('inv',!good);markLen(el,v);if(good){set(v);update()}})};
+bindLen('cD',v=>st.c=v/2);bindLen('e',v=>st.e=v);bindLen('rD',v=>st.rr=v/2,v=>v>0);bindLen('od',v=>st.od=v,v=>v>0,0);
+$('N').addEventListener('input',()=>{const v=parseFloat($('N').value);if(Number.isInteger(v)&&v>=1&&v<=12){st.N=v;update()}});
+$('rpm').value=st.rpm;$('spd').value=st.rpm;
+$('spd').addEventListener('input',e=>{st.rpm=+e.target.value;$('rpm').value=st.rpm;update()});
+$('rpm').addEventListener('input',e=>{const v=parseFloat(e.target.value);if(isFinite(v)&&v>=0){st.rpm=v;$('spd').value=Math.min(1500,v);update()}});
+$('unit').value=st.unit;$('unit').onchange=e=>{st.unit=e.target.value;update()};
+$('nf').value=st.nf;$('nf').onchange=e=>{st.nf=+e.target.value;$('nfNote').textContent=st.nf>1?'Charts follow follower 1':'';buildAnim();setPsi(psi)};
+const setPart=v=>{st.part=v;$('part').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.part===(st.mode==='osc'?'both':v)))};
+$('part').addEventListener('click',ev=>{const b=ev.target.closest('button[data-part]');if(!b||b.disabled)return;setPart(b.dataset.part);buildAnim();setPsi(psi)});
+const setMode=m=>{st.mode=m;$('mode').value=m;$('repBox').hidden=m!=='rep';$('nf').disabled=m==='osc';
+  $('part').querySelectorAll('button').forEach(b=>b.disabled=m==='osc'&&b.dataset.part!=='both');setPart(st.part);$('nfNote').textContent=m==='osc'?'Oscillating track: one follower only':st.nf>1?'Charts follow follower 1':'';update()};
+$('mode').onchange=e=>setMode(e.target.value);
+// arrow keys step length fields by 1/16" (Shift: 1/4")
+document.addEventListener('keydown',ev=>{const t=ev.target;
+  if(!t.classList||!t.classList.contains('len')||t.disabled||(ev.key!=='ArrowUp'&&ev.key!=='ArrowDown'))return;
+  const v=parseLen(t.value);if(!isFinite(v))return;ev.preventDefault();
+  const d=(ev.shiftKey?1/4:1/16)*(ev.key==='ArrowUp'?1:-1);t.value=toFrac(v+d);t.dispatchEvent(new Event('input',{bubbles:true}))});
+
+function renderRows(){
+  $('rows').innerHTML=st.ph.map((p,i)=>`<tr data-i="${i}">
+   <td><input class="nm" type="text" value="${esc(p.n)}" aria-label="Phase name"></td>
+   <td><input class="an" type="number" step="1" min="0" max="360" value="${p.end}" aria-label="Phase ends at cam angle, degrees"></td>
+   <td><input class="ds len" type="text" inputmode="decimal" value="${esc(p.hs)}" title="= ${+p.h.toFixed(5)} in" ${p.law==='dwell'?'disabled':''} aria-label="Translation, inches"></td>
+   <td><select class="lw" aria-label="Transition law">${Object.entries(LAWS).map(([k,l])=>`<option value="${k}" ${k===p.law?'selected':''}>${l.n}</option>`).join('')}</select></td>
+   <td><button class="btn x" type="button" data-del="${i}" aria-label="Delete phase">×</button></td></tr>`).join('');
+}
+$('rows').addEventListener('input',ev=>{
+  const tr=ev.target.closest('tr[data-i]');if(!tr)return;const p=st.ph[+tr.dataset.i];const t=ev.target;
+  if(t.classList.contains('nm'))p.n=t.value;
+  else if(t.classList.contains('an')){const v=parseFloat(t.value),good=isFinite(v)&&v>=0&&v<=360;t.classList.toggle('inv',!good);if(good)p.end=v}
+  else if(t.classList.contains('ds')){p.hs=t.value;const v=parseLen(t.value);t.classList.toggle('inv',!isFinite(v));markLen(t,v);if(isFinite(v))p.h=v}
+  else if(t.classList.contains('lw')){p.law=t.value;const ds=tr.querySelector('.ds');if(p.law==='dwell'){p.h=0;p.hs='0';ds.value='0';ds.classList.remove('inv')}ds.disabled=p.law==='dwell'}
+  update();
+});
+$('rows').addEventListener('click',ev=>{const b=ev.target.closest('[data-del]');if(!b||st.ph.length<2)return;st.ph.splice(+b.dataset.del,1);renderRows();update()});
+$('add').onclick=()=>{st.ph.push({n:'P'+(st.ph.length+1),end:Math.min(360,(st.ph.length?st.ph[st.ph.length-1].end:0)+30),h:0,hs:'0',law:'cyc'});renderRows();update()};
+
+/* ---------- program → effective phases ---------- */
+function effective(){
+  let prev=0;const bad=[],ph=[];
+  st.ph.forEach(p=>{const a=p.end-prev;if(a>1e-9){ph.push({n:p.n,a,h:p.law==='dwell'?0:p.h,law:p.law});prev=p.end}else bad.push(p.n)});
+  const A=prev,H=ph.reduce((s,p)=>s+p.h,0);
+  if(st.mode==='rep'){const out=[];for(let k=0;k<st.N;k++)ph.forEach(p=>out.push({...p,n:k?`${p.n}·${k+1}`:p.n}));return {ph:out,A,H,bad}}
+  return {ph,A,H,bad};
+}
+
+/* ---------- kinematics ---------- */
+let R=null;
+// pitch-curve radius of curvature from s, s′, s″ (per radian)
+function rhoAt(s,d1,d2){const S=st.c+s,e=st.e,cr=S*(d2-S)-(d1-e)*(2*d1-e);return Math.hypot(S,d1-e)**3/Math.abs(cr)}
+function compute(eff){
+  const ph=eff.ph,tot=ph.reduce((s,p)=>s+p.a,0);
+  if(!ph.length||tot<=0)return null;
+  const w=2*PI*st.rpm/60,tm=st.unit==='time';
+  const k1=tm?w:1,k2=tm?w*w:1,k3=tm?w**3:1; // time units: in/s, in/s², in/s³
+  const pts=[],segs=[];let p0=0,s0=0;
+  ph.forEach((p,si)=>{
+    const L=LAWS[p.law],b=p.a*PI/180,h=p.h;
+    const N=Math.max(12,Math.round(p.a*4));const xs=[];for(let k=0;k<=N;k++)xs.push(k/N);
+    if(p.law==='par'){xs.push(.5-1e-9,.5);xs.sort((a,b)=>a-b)}
+    const first=pts.length;
+    for(const x of xs){const y=L.f(x);const d1=h/b*y[1],d2=h/b/b*y[2];const s=s0+h*y[0];
+      pts.push({p:p0+x*p.a,s,v:d1*k1,a:d2*k2,j:h/b**3*y[3]*k3,al:Math.atan2(d1-st.e,s+st.c)*180/PI,seg:si,d1,rho:rhoAt(s,d1,d2)});}
+    segs.push({i0:first,i1:pts.length-1,law:p.law,p0,p1:p0+p.a,n:p.n,h,s0});
+    p0+=p.a;s0+=h;
+  });
+  const mx=k=>Math.max(1e-12,...pts.map(q=>Math.abs(q[k])));
+  const mv=mx('v'),ma=mx('a');
+  // jumps in v (infinite a) or a (infinite j) at phase joins, wrapping 360°→0° unless oscillating
+  const kps=segs.map((sg,i)=>{if(i===0&&st.mode==='osc')return {p:0,dv:0,da:0,jv:false,ja:false};const prev=segs[(i-1+segs.length)%segs.length];const A=pts[prev.i1],B=pts[sg.i0];
+    return {p:sg.p0,dv:B.v-A.v,da:B.a-A.a,jv:Math.abs(B.v-A.v)>1e-6*mv,ja:Math.abs(B.a-A.a)>1e-6*ma}});
+  segs.forEach((sg,si)=>{if(sg.law==='par'&&sg.h!==0){const mid=sg.p0+(sg.p1-sg.p0)/2;const k=pts.findIndex((q,ix)=>ix>sg.i0&&q.seg===si&&Math.abs(q.p-mid)<1e-6);
+    if(k>0)kps.push({p:mid,dv:0,da:pts[k+1].a-pts[k].a,jv:false,ja:true})}});
+  let minRho=Infinity,minRhoP=0;pts.forEach(q=>{if(q.rho<minRho){minRho=q.rho;minRhoP=q.p}});
+  // groove wall extents (radius from cam centre)
+  let woMax=0,wiMin=Infinity;pts.forEach(q=>{const g=camPt(q.p,st.c+q.s,q.d1);woMax=Math.max(woMax,Math.hypot(...g.o));wiMin=Math.min(wiMin,Math.hypot(...g.i))});
+  if(st.mode==='osc'){const a=pts[0],z=pts[pts.length-1];for(const q of [a,z]){const R0=Math.hypot(...camPt(q.p,st.c+q.s,q.d1).p);woMax=Math.max(woMax,R0+st.rr);wiMin=Math.min(wiMin,R0-st.rr)}}
+  return {pts,segs,kps,tot,minS:Math.min(...pts.map(q=>q.s)),denomBad:pts.some(q=>q.s+st.c<=0),minRho,minRhoP,woMax,wiMin};
+}
+function idxAt(psi){const P=R.pts;let lo=0,hi=P.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(P[m].p<=psi)lo=m;else hi=m}return Math.abs(P[hi].p-psi)<Math.abs(P[lo].p-psi)?hi:lo}
+
+// pitch point, groove walls and unit tangent in the cam frame
+function camPt(psiDeg,S,d1){
+  const t=psiDeg*PI/180,co=Math.cos(t),si=Math.sin(t),e=st.e,r=st.rr;
+  const rot=(x,y)=>[x*co+y*si,-x*si+y*co];
+  const [X,Y]=rot(e,S),tl=Math.hypot(S,d1-e)||1,[tx,ty]=rot(S/tl,(d1-e)/tl),nx=-ty,ny=tx;
+  return {p:[X,Y],i:[X-r*nx,Y-r*ny],o:[X+r*nx,Y+r*ny],t:[tx,ty]};
+}
+// cam OD: user value, or groove outer Ø plus a rim one roller Ø thick on each side
+const autoOD=()=>2*R.woMax+4*st.rr;
+const camOD=()=>st.od>0?st.od:autoOD();
+const plateR=()=>camOD()/2;
+const fIn=v=>{const n=Math.round(v*64);return Math.abs(v*64-n)<1e-6?`${toFrac(v)} in${n%64===0?'':' ('+(+v.toFixed(4))+')'}`:`${(+v.toFixed(4))} in`};
+
+/* ---------- charts ---------- */
+const CH=[
+  {k:'s',t:'Displacement s',u:()=>'s (in)'},
+  {k:'v',t:'Velocity',u:()=>st.unit==='time'?'v (in/s)':'s′ (in/rad)'},
+  {k:'a',t:'Acceleration',u:()=>st.unit==='time'?'a (in/s²)':'s″ (in/rad²)'},
+  {k:'j',t:'Jerk',u:()=>st.unit==='time'?'j (in/s³)':'s‴ (in/rad³)'},
+  {k:'al',t:'Pressure angle α, tan α = (s′ − e)/(s + c)',u:()=>'α (°)'}
+];
+$('charts').innerHTML=CH.map(c=>`<div class="ch"><h3><span class="t">${c.t}</span><span class="rd" id="rd_${c.k}"></span></h3><div class="fig"><svg id="sv_${c.k}" role="img" aria-label="${c.t} against cam angle"></svg></div></div>`).join('');
+// value formatting shared by the live readout and the min/max labels
+const symU=c=>{const [sym,un]=c.u().split(' (');const u=un.replace(')','');return [sym,u==='°'?'':' '+u]};
+const fv=(c,v)=>{const t=!Number.isFinite(v)?'∞':Math.abs(v)<5e-5?'0':Math.abs(v)<100?v.toFixed(c.k==='al'?1:4):fmt(v);return t.replace('-','−')+(c.k==='al'?'°':'')};
+function ticks(a,b,n){const raw=(b-a)/n,m=10**Math.floor(Math.log10(raw)),e=raw/m;const step=m*(e>=7.5?10:e>=3.5?5:e>=1.5?2:1);const o=[];for(let v=Math.ceil(a/step)*step;v<=b+step*1e-6;v+=step)o.push(+v.toFixed(10));return o}
+const geo={};
+function draw(c){
+  const s=$('sv_'+c.k),W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;if(!R){s.innerHTML='';return}
+  const L=64,Rm=20,T=6,B=22,pw=W-L-Rm,ph=H-T-B;
+  let vals=R.pts.map(q=>q[c.k]).filter(Number.isFinite);if(!vals.length)vals=[0];
+  let lo=Math.min(0,...vals),hi=Math.max(0,...vals);
+  if(hi-lo<1e-9){hi+=1;lo-=1}const pd=(hi-lo)*.08;lo-=pd;hi+=pd;
+  const X=p=>L+p/R.tot*pw,Y=v=>T+(hi-v)/(hi-lo)*ph;
+  let o=`<rect x="${L}" y="${T}" width="${pw}" height="${ph}" fill="none" stroke="var(--line)"/>`;
+  // labelled ticks about every 22 px, with an unlabelled minor tick halfway between
+  const tk=ticks(lo,hi,Math.max(4,Math.round(ph/22)));
+  if(tk.length>1){const st2=(tk[1]-tk[0])/2;for(let v=tk[0]-st2;v<=hi;v+=2*st2)if(v>=lo)o+=`<line x1="${L-3}" x2="${L+pw}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-opacity=".45"/>`}
+  tk.forEach(v=>{o+=`<line x1="${L-5}" x2="${L}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--mut)"/><line x1="${L}" x2="${L+pw}" y1="${Y(v)}" y2="${Y(v)}" stroke="${v===0?'var(--mut)':'var(--line)'}"/><text x="${L-7}" y="${Y(v)+4}" text-anchor="end">${fmt(v)}</text>`});
+  o+=`<text transform="translate(12,${T+ph/2}) rotate(-90)" text-anchor="middle" style="fill:var(--ink)">${c.u()}</text>`;
+  R.segs.forEach(sg=>{if(sg.p0>0)o+=`<line x1="${X(sg.p0)}" x2="${X(sg.p0)}" y1="${T}" y2="${T+ph}" stroke="var(--mut)" stroke-dasharray="2 3"/>`});
+  const step=W<520?90:45;for(let p=0;p<=R.tot+1e-9;p+=step)o+=`<text x="${X(p)}" y="${H-5}" text-anchor="middle">${+p.toFixed(1)}°</text>`;
+  const inR=v=>Number.isFinite(v)&&v>=lo&&v<=hi;
+  R.segs.forEach((sg,i)=>{let d='',pen=false;for(let j=sg.i0;j<=sg.i1;j++){const q=R.pts[j],v=q[c.k];if(inR(v)){d+=(pen?'L':'M')+X(q.p).toFixed(1)+','+Y(v).toFixed(1);pen=true}else pen=false}
+    if(d)o+=`<path d="${d}" fill="none" stroke="var(--crv)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`;
+    if(i>0&&inR(R.pts[R.segs[i-1].i1][c.k])&&inR(R.pts[sg.i0][c.k])){const A=R.pts[R.segs[i-1].i1],Bq=R.pts[sg.i0];o+=`<line x1="${X(Bq.p)}" x2="${X(Bq.p)}" y1="${Y(A[c.k])}" y2="${Y(Bq[c.k])}" stroke="var(--crv)" stroke-width="1.2" stroke-opacity=".7"/>`}});
+  // infinite values: arrows (a: velocity jumps; j: velocity or acceleration jumps)
+  const imp=c.k==='a'?R.kps.filter(k=>k.jv):c.k==='j'?R.kps.filter(k=>k.jv||k.ja):[];
+  imp.forEach(k=>{const x=X(k.p),y0=Y(0),up=(k.jv?k.dv:k.da)>=0,y1=up?T+4:T+ph-4;
+    o+=`<line x1="${x}" x2="${x}" y1="${y0}" y2="${y1}" stroke="var(--acc)" stroke-width="2"/><path d="M${x-5},${y1+(up?8:-8)} L${x},${y1} L${x+5},${y1+(up?8:-8)}" fill="none" stroke="var(--acc)" stroke-width="2"/>`});
+  o+=`<line id="cur_${c.k}" x1="-10" x2="-10" y1="${T}" y2="${T+ph}" stroke="var(--acc)" stroke-width="1"/><circle id="dot_${c.k}" r="3.5" cx="-10" cy="-10" fill="var(--acc)"/>`;
+  geo[c.k]={L,pw,X,Y,lo,hi};
+  s.innerHTML=o;
+}
+const drawAll=()=>CH.forEach(draw);
+const roC=new ResizeObserver(()=>{drawAll();setPsi(psi)});CH.forEach(c=>roC.observe($('sv_'+c.k)));
+
+/* ---------- cam animation ---------- */
+let AG=null;const VIEW=-90; // degrees: follower 1 drawn pointing right
+function buildAnim(){
+  const s=$('anim'),W=s.clientWidth,H=s.clientHeight;AG=null;if(!W||!H)return;if(!R){s.innerHTML='';return}
+  const r=st.rr,e=st.e,c=st.c,P=R.pts;
+  const Rp=Math.max(...P.map(q=>Math.hypot(e,c+q.s))),plate=plateR();
+  const part=st.mode==='osc'?'both':st.part,vis=part==='inner'?R.woMax:plate; // outermost radius actually drawn
+  const smax=Math.max(...P.map(q=>q.s)),stemTop=Math.max(c+smax+r+.3*Rp,plate+.25*Rp),La=Math.max(3*r,.45*Rp);
+  const nf=st.mode==='osc'?1:st.nf,smin=Math.min(...P.map(q=>q.s));
+  // with several followers, stems stop just outside the plate so the whole picture fits
+  // stems stop just outside the plate so the whole picture fits
+  const stemL=vis+.3*Rp-c-smin,ext=Math.max(vis,c+smax+stemL);
+  const x0=nf>1?-ext:-vis,x1=-x0,y0=nf>1?-ext:-vis,y1=nf>1?ext:ext,m=30;
+  // the view is turned by VIEW degrees so a single follower points sideways (wider than tall)
+  const vr=VIEW*PI/180,vc=Math.cos(vr),vs=Math.sin(vr),VX=(x,y)=>[x*vc-y*vs,x*vs+y*vc];
+  const cs=[[x0,y0],[x1,y0],[x0,y1],[x1,y1]].map(([x,y])=>VX(x,y));
+  const X0=Math.min(...cs.map(p=>p[0])),X1=Math.max(...cs.map(p=>p[0])),Y0=Math.min(...cs.map(p=>p[1])),Y1=Math.max(...cs.map(p=>p[1]));
+  const k=Math.min((W-2*m)/(X1-X0),(H-2*m)/(Y1-Y0)),cx=W/2-k*(X0+X1)/2,cy=H/2+k*(Y0+Y1)/2;
+  const closed=st.mode!=='osc'&&Math.abs(R.tot-360)<1e-6;
+  // pitch curve (pc) and groove walls (wi, wo) in the cam frame
+  const pc=[],wi=[],wo=[];
+  P.forEach(q=>{const g=camPt(q.p,c+q.s,q.d1);pc.push(g.p);wi.push(g.i);wo.push(g.o)});
+  let caps='';if(!closed&&pc.length>2){const cap=(i,j)=>{const [X,Y]=pc[i],[X2,Y2]=pc[j],tl=Math.hypot(X-X2,Y-Y2)||1,tx=(X-X2)/tl,ty=(Y-Y2)/tl,nx=(wo[i][0]-X)/r,ny=(wo[i][1]-Y)/r;let d='';for(let k=0;k<=24;k++){const f=k/24*PI;d+=(k?'L':'M')+(X+r*(nx*Math.cos(f)+tx*Math.sin(f))).toFixed(5)+','+(Y+r*(ny*Math.cos(f)+ty*Math.sin(f))).toFixed(5)}return d};
+    caps=`<path d="${cap(0,1)}${cap(pc.length-1,pc.length-2)}" fill="none" stroke="var(--ink)" stroke-width="1.4" vector-effect="non-scaling-stroke"/>`}
+  // exact groove walls (corners resolved) when the program is valid; sampled offsets otherwise
+  let GG=null;if(!exportErr.length)try{GG=grooveGeom(false)}catch(_){GG=null}
+  const path=a=>'M'+a.map(p=>p[0].toFixed(5)+','+p[1].toFixed(5)).join('L')+(closed?'Z':'');
+  const ends=R.segs.map(sg=>{const [X,Y]=pc[sg.i1];return Math.atan2(Y,X)});
+  // phase labels sit at the middle of each phase's arc
+  const mids=R.segs.map(sg=>{const [X,Y]=pc[Math.round((sg.i0+sg.i1)/2)];return {th:Math.atan2(Y,X),n:sg.n}});
+  const ns='vector-effect="non-scaling-stroke"',b=Math.hypot(c,e);
+  const wl=`fill="none" stroke="var(--ink)" stroke-width="1.4" ${ns}`;
+  const inD=GG?primPath(GG.inner)+'Z':path(wi),outD=GG?primPath(GG.outer)+'Z':path(wo);
+  const circD=`M${plate},0A${plate},${plate} 0 1 0 ${-plate},0A${plate},${plate} 0 1 0 ${plate},0Z`;
+  let body;
+  if(part==='inner')body=`<path d="${inD}" fill="var(--metal)" stroke="var(--ink)" stroke-width="1.4" ${ns}/>`;
+  else if(part==='outer')body=`<path d="${circD}${outD}" fill="var(--metal)" fill-rule="evenodd" stroke="var(--ink)" stroke-width="1.2" ${ns}/>`;
+  else body=`<circle r="${plate}" fill="var(--metal)" stroke="var(--ink)" stroke-width="1.2" ${ns}/>
+      <path d="${path(pc)}" fill="none" stroke="var(--bg)" stroke-width="${2*r}" stroke-linejoin="round" stroke-linecap="round"/>
+      ${GG?`<path d="${primPath(GG.walls)}" ${wl}/>`:`<path d="${path(wi)}" ${wl}/><path d="${path(wo)}" ${wl}/>${caps}`}`;
+  const fth=Array.from({length:nf},(_,i)=>i*360/nf); // follower positions, CCW from +Y
+  s.innerHTML=`<g transform="translate(${cx},${cy}) scale(${k},${-k}) rotate(${VIEW})">
+    <g id="camG">
+      ${body}
+      ${ends.map(th=>`<line x1="0" y1="0" x2="${vis*Math.cos(th)}" y2="${vis*Math.sin(th)}" stroke="var(--ink)" stroke-width="1" stroke-dasharray="3 3" opacity=".6" ${ns}/>`).join('')}
+      <circle r="${b}" fill="none" stroke="var(--ink)" stroke-width="1" stroke-dasharray="2 4" opacity=".7" ${ns}/>
+      <path d="${path(pc)}" fill="none" stroke="var(--acc)" stroke-width="1.4" stroke-dasharray="6 4" ${ns}/>
+    </g>
+    ${fth.map((th,i)=>`<g transform="rotate(${th})">
+      <line x1="${e}" x2="${e}" y1="${nf>1?0:y0}" y2="${nf>1?ext:y1}" stroke="var(--mut)" stroke-width="1" stroke-dasharray="14 3 2 3" ${ns}/>
+      <g id="folG${i}">
+        <line x1="${e}" x2="${e}" y1="${r}" y2="${stemL}" stroke="var(--ink)" stroke-width="3" ${ns}/>
+        <circle cx="${e}" cy="0" r="${r}" fill="var(--bg)" stroke="var(--ink)" stroke-width="2" ${ns}/>
+        <circle cx="${e}" cy="0" r="${2.5/k}" fill="var(--ink)"/>
+      </g></g>`).join('')}
+    <circle r="${3/k}" fill="var(--ink)"/>
+  </g>
+  <g id="kpl"></g><g id="arr"></g><g id="fnum"></g>`;
+  AG={cam:$('camG'),fols:fth.map((th,i)=>({th,g:$('folG'+i)})),arr:$('arr'),kpl:$('kpl'),fnum:$('fnum'),mids,Rp0:vis*k,cx,cy,La,stemTop:stemL,S:(x,y)=>{const [u,v]=VX(x,y);return [cx+k*u,cy-k*v]}};
+}
+function drawOverlay(qs){
+  // common normal through each roller centre, and follower numbers at the stem tips
+  const r=st.rr,e=st.e,L=AG.La,multi=qs.length>1;let arr='',num='';
+  qs.forEach((q,i)=>{const th=AG.fols[i].th*PI/180,co=Math.cos(th),si=Math.sin(th),rot=(x,y)=>AG.S(x*co-y*si,x*si+y*co);
+    const yc=st.c+q.s,Nx=-(q.d1-e),Ny=yc,m=Math.hypot(Nx,Ny)||1,nx=Nx/m,ny=Ny/m,nl=r+.55*L;
+    const [a1,b1]=rot(e-nx*nl,yc-ny*nl),[a2,b2]=rot(e+nx*nl,yc+ny*nl);
+    arr+=`<line x1="${a1}" y1="${b1}" x2="${a2}" y2="${b2}" stroke="var(--acc)" stroke-width="1.2"/>`;
+    if(multi){const [tx,ty]=rot(e,yc+AG.stemTop),[ux,uy]=rot(e,yc+AG.stemTop+1);const dx=ux-tx,dy=uy-ty,dl=Math.hypot(dx,dy)||1;
+      num+=`<text x="${tx+dx/dl*10}" y="${ty+dy/dl*10+4}" text-anchor="middle" style="fill:var(--ink);font-weight:600">${i+1}</text>`}});
+  AG.arr.innerHTML=arr;AG.fnum.innerHTML=num;
+  const ps=psi*PI/180+VIEW*PI/180,{cx,cy,Rp0}=AG,P2=(a,R)=>[cx+R*Math.cos(a),cy-R*Math.sin(a)];
+  AG.kpl.innerHTML=AG.mids.map(t=>{const a=t.th+ps,c=Math.cos(a),[g0,h0]=P2(a,Rp0+2),[g1,h1]=P2(a,Rp0+9),[lx,ly]=P2(a,Rp0+13);
+    return `<line x1="${g0}" y1="${h0}" x2="${g1}" y2="${h1}" stroke="var(--ink)"/><text x="${lx}" y="${ly+4-Math.sin(a)*4}" text-anchor="${c>.35?'start':c<-.35?'end':'middle'}" style="fill:var(--ink);font-weight:600">${esc(t.n)}</text>`}).join('');
+}
+const roA=new ResizeObserver(()=>{buildAnim();setPsi(psi)});roA.observe($('anim'));
+
+/* ---------- cursor, playback ---------- */
+let psi=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,last=0,sw=1;
+function setPsi(p){
+  if(!R)return;psi=Math.max(0,Math.min(R.tot,p));const q=R.pts[idxAt(psi)];
+  CH.forEach(c=>{const g=geo[c.k],l=$('cur_'+c.k),d=$('dot_'+c.k);if(!g||!l)return;const x=g.X(q.p);l.setAttribute('x1',x);l.setAttribute('x2',x);d.setAttribute('cx',x);d.setAttribute('cy',(Number.isFinite(q[c.k])&&q[c.k]>=g.lo&&q[c.k]<=g.hi)?g.Y(q[c.k]):-20)});
+  if(AG){AG.cam.setAttribute('transform',`rotate(${psi})`);
+    // a follower placed θ counterclockwise of the first sees cam angle ψ − θ
+    const qs=AG.fols.map((f,i)=>{const qq=i?R.pts[idxAt(((psi-f.th)%R.tot+R.tot)%R.tot)]:q;f.g.setAttribute('transform',`translate(0,${st.c+qq.s})`);return qq});
+    drawOverlay(qs)}
+  CH.forEach(c=>{const el=$('rd_'+c.k);if(!el)return;const [sym,u]=symU(c);el.innerHTML=`${sym} = <b>${fv(c,q[c.k])}</b>${u}`});
+  $('aPsi').textContent=`${psi.toFixed(1)}°`;
+  const sc=$('scrub');if(document.activeElement!==sc)sc.value=psi;
+}
+const setPlay=v=>{playing=v;$('play').textContent=v?'Pause':'Play';last=0};
+$('play').onclick=()=>setPlay(!playing);
+$('scrub').addEventListener('input',e=>{setPlay(false);setPsi(+e.target.value)});
+const chartSet=ev=>{const s=ev.target.closest('svg');if(!s||!R||!geo.s)return;const r=s.getBoundingClientRect();setPlay(false);setPsi((ev.clientX-r.left-geo.s.L)/geo.s.pw*R.tot)};
+$('charts').addEventListener('pointerdown',chartSet);$('charts').addEventListener('pointermove',ev=>{if(ev.buttons&1)chartSet(ev)});
+function tick(t){if(playing&&R){const dt=last?Math.min(.1,(t-last)/1000):0;last=t;if(st.mode==='osc'){psi+=sw*dt*st.rpm*6;if(psi>=R.tot){psi=2*R.tot-psi;sw=-1}if(psi<=0){psi=-psi;sw=1}}else{sw=1;psi=(psi+dt*st.rpm*6)%R.tot}setPsi(psi)}else last=0;requestAnimationFrame(tick)}
+
+/* ---------- DXF export: lines + tangent biarcs (G1), exact arcs for dwells ---------- */
+let exportErr=['No profile'];
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1]],dot=(a,b)=>a[0]*b[0]+a[1]*b[1],crs=(a,b)=>a[0]*b[1]-a[1]*b[0],
+  nrm=a=>{const l=Math.hypot(a[0],a[1]);return [a[0]/l,a[1]/l]},angD=(C,P)=>Math.atan2(P[1]-C[1],P[0]-C[0])*180/PI;
+// arc (or line) leaving A with unit tangent T and ending at B
+function arcFrom(A,T,B){const c=sub(B,A),cc=dot(c,c),k=2*crs(T,c)/cc;
+  if(Math.abs(k)<1e-3)return {t:'line',A,B};
+  const Rs=1/k;return {t:'arc',C:[A[0]-T[1]*Rs,A[1]+T[0]*Rs],r:Math.abs(Rs),A,B,ccw:k>0}}
+// equal-tangent biarc between (P0,T0) and (P1,T1)
+function biarc(P0,T0,P1,T1){
+  const v=sub(P1,P0),t=[T0[0]+T1[0],T0[1]+T1[1]],vt=dot(v,t),den=2*(1-dot(T0,T1));
+  const d=den<1e-12?dot(v,v)/(2*vt):(-vt+Math.sqrt(vt*vt+den*dot(v,v)))/den;
+  const M=[(P0[0]+d*T0[0]+P1[0]-d*T1[0])/2,(P0[1]+d*T0[1]+P1[1]-d*T1[1])/2];
+  const a1=arcFrom(P0,T0,M),b=arcFrom(P1,[-T1[0],-T1[1]],M);
+  return [a1,b.t==='line'?{t:'line',A:M,B:P1}:{...b,A:M,B:P1,ccw:!b.ccw}];
+}
+// one chain ('p' pitch, 'i' inner wall, 'o' outer wall), per phase: lines/arcs plus pitch point and tangent at each end
+function segPrims(w){
+  return R.segs.map(sg=>{
+    const L=LAWS[sg.law],a=sg.p1-sg.p0,b=a*PI/180,out=[];
+    const g=x=>{const y=L.f(x);return camPt(sg.p0+x*a,st.c+sg.s0+sg.h*y[0],sg.h/b*y[1])};
+    const ev=x=>g(x)[w],tg=x=>nrm(sub(ev(x+1e-6),ev(x-1e-6)));
+    if(Math.abs(sg.h)<1e-12&&a<359.9){const A=ev(0);out.push({t:'arc',C:[0,0],r:Math.hypot(...A),A,B:ev(1),ccw:crs(A,tg(0))>0})}
+    else{let n=Math.max(6,Math.ceil(a/3));if(sg.law==='par'&&n%2)n++;
+      let P=ev(0),T=tg(0);
+      for(let k=1;k<=n;k++){const x=k/n,Q=ev(x),U=tg(x);out.push(...biarc(P,T,Q,U));P=Q;T=U}}
+    const g0=g(0),g1=g(1);
+    return {pr:out,p1:g1.p,t0:g0.t,t1:g1.t};
+  });
+}
+/* --- intersections between lines/arcs, used to trim walls on the inside of a corner --- */
+const sweepTo=(p,P)=>{const a0=Math.atan2(p.A[1]-p.C[1],p.A[0]-p.C[0]),a=Math.atan2(P[1]-p.C[1],P[0]-p.C[0]);let d=p.ccw?a-a0:a0-a;return ((d%(2*PI))+2*PI)%(2*PI)};
+const onPrim=(p,X)=>{if(p.t==='line'){const v=sub(p.B,p.A),t=dot(sub(X,p.A),v)/dot(v,v);return t>-1e-9&&t<1+1e-9}
+  const s=sweepTo(p,X);return s<=sweepTo(p,p.B)+1e-9||s>2*PI-1e-9};
+function circLine(C,r,A,B){const d=sub(B,A),f=sub(A,C),a=dot(d,d),b=2*dot(f,d),c=dot(f,f)-r*r,D=b*b-4*a*c;if(D<0)return [];
+  const q=Math.sqrt(D);return [(-b-q)/(2*a),(-b+q)/(2*a)].map(t=>[A[0]+t*d[0],A[1]+t*d[1]])}
+function isect(p,q){
+  let X=[];
+  if(p.t==='line'&&q.t==='line'){const d1=sub(p.B,p.A),d2=sub(q.B,q.A),den=crs(d1,d2);if(Math.abs(den)<1e-15)return null;const t=crs(sub(q.A,p.A),d2)/den;X=[[p.A[0]+t*d1[0],p.A[1]+t*d1[1]]]}
+  else if(p.t==='line')X=circLine(q.C,q.r,p.A,p.B);
+  else if(q.t==='line')X=circLine(p.C,p.r,q.A,q.B);
+  else{const d=Math.hypot(...sub(q.C,p.C));if(d<1e-12||d>p.r+q.r||d<Math.abs(p.r-q.r))return null;
+    const a=(p.r*p.r-q.r*q.r+d*d)/(2*d),h=Math.sqrt(Math.max(0,p.r*p.r-a*a)),u=nrm(sub(q.C,p.C)),M=[p.C[0]+a*u[0],p.C[1]+a*u[1]];
+    X=[[M[0]-h*u[1],M[1]+h*u[0]],[M[0]+h*u[1],M[1]-h*u[0]]]}
+  X=X.filter(x=>onPrim(p,x)&&onPrim(q,x));if(!X.length)return null;
+  X.sort((a,b)=>Math.hypot(...sub(a,p.B))-Math.hypot(...sub(b,p.B)));return X[0];
+}
+// walls overlap on the inside of a corner: cut both back to where they cross
+function trimJoin(A,B){
+  for(let ia=A.length-1;ia>=0&&ia>=A.length-80;ia--)for(let ib=0;ib<Math.min(B.length,80);ib++){
+    const X=isect(A[ia],B[ib]);if(X){A.splice(ia+1);A[ia]={...A[ia],B:X};B.splice(0,ib);B[0]={...B[0],A:X};return true}}
+  return false;
+}
+// full chain with corners resolved: outside of a corner gets an arc of roller radius about the corner, inside is trimmed
+function wallChain(w){
+  const S=segPrims(w),n=S.length,closed=st.mode!=='osc',side=w==='o'?1:w==='i'?-1:0,r=st.rr;
+  if(n>1&&side)for(let j=0;j<(closed?n:n-1);j++){
+    const A=S[j],B=S[(j+1)%n],turn=crs(A.t1,B.t0);
+    if(Math.abs(turn)<1e-9&&dot(A.t1,B.t0)>0)continue; // smooth join
+    if(side*turn>0){if(!trimJoin(A.pr,B.pr))throw new Error('corner trim failed')}
+    else A.pr.push({t:'arc',C:A.p1,r,A:A.pr[A.pr.length-1].B,B:B.pr[0].A,ccw:turn>0});
+  }
+  return S.flatMap(s=>s.pr);
+}
+function grooveGeom(withPitch){
+  const inner=wallChain('i'),outer=wallChain('o'),pitch=withPitch?wallChain('p'):[],caps=[];
+  if(st.mode==='osc'){const r=st.rr,q0=R.pts[0],qN=R.pts[R.pts.length-1];
+    for(const [q,sgn,A,B] of [[q0,-1,inner[0].A,outer[0].A],[qN,1,inner[inner.length-1].B,outer[outer.length-1].B]]){
+      const g=camPt(q.p,st.c+q.s,q.d1),M=[g.p[0]+sgn*r*g.t[0],g.p[1]+sgn*r*g.t[1]];
+      caps.push({t:'arc',C:g.p,r,A,B,ccw:crs(sub(A,g.p),sub(M,g.p))>0})}}
+  return {walls:[...inner,...outer,...caps],inner,outer,pitch,odR:plateR()};
+}
+const exportGeom=()=>grooveGeom($('incP').checked);
+// SVG path (in cam-frame, y-up coordinates) for a list of lines/arcs
+function primPath(ps){let d='',end=null;const f=P=>P[0].toFixed(5)+','+P[1].toFixed(5);
+  ps.forEach(p=>{if(!end||Math.hypot(...sub(p.A,end))>1e-7)d+='M'+f(p.A);
+    d+=p.t==='line'?'L'+f(p.B):`A${p.r.toFixed(5)} ${p.r.toFixed(5)} 0 ${sweepTo(p,p.B)>PI?1:0} ${p.ccw?1:0} ${f(p.B)}`;end=p.B});return d}
+const nf=v=>(Math.abs(v)<5e-11?0:v).toFixed(8);
+function toDXF(){
+  const G=exportGeom(),L=[],g=(c,v)=>L.push(String(c),String(v));
+  g(0,'SECTION');g(2,'HEADER');g(9,'$ACADVER');g(1,'AC1009');g(9,'$INSUNITS');g(70,1);g(0,'ENDSEC');
+  g(0,'SECTION');g(2,'ENTITIES');
+  const ent=(p,ly)=>{if(p.t==='line'){g(0,'LINE');g(8,ly);g(10,nf(p.A[0]));g(20,nf(p.A[1]));g(30,0);g(11,nf(p.B[0]));g(21,nf(p.B[1]));g(31,0);return}
+    let a0=angD(p.C,p.A),a1=angD(p.C,p.B);if(!p.ccw)[a0,a1]=[a1,a0];
+    g(0,'ARC');g(8,ly);g(10,nf(p.C[0]));g(20,nf(p.C[1]));g(30,0);g(40,nf(p.r));g(50,nf((a0+360)%360));g(51,nf((a1+360)%360))};
+  G.walls.forEach(p=>ent(p,'WALLS'));G.pitch.forEach(p=>ent(p,'PITCH'));
+  g(0,'CIRCLE');g(8,'OD');g(10,0);g(20,0);g(30,0);g(40,nf(G.odR));
+  g(0,'ENDSEC');g(0,'EOF');
+  return L.join('\r\n')+'\r\n';
+}
+const xmsg=(t,ok)=>{$('xmsg').innerHTML=`<span class="${ok?'st-ok':'st-bad'}">${esc(t)}</span>`};
+const save=(text,name,type)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)};
+const fname=()=>`cam-groove_D${$('cD').value}_e${$('e').value}_roller${$('rD').value}`.replace(/\//g,'-').replace(/[^\w.-]+/g,'_');
+$('dxf').onclick=()=>{if(exportErr.length)return;save(toDXF(),fname()+'.dxf','application/dxf');xmsg('DXF saved (units: inches)',true)};
+
+/* ---------- update ---------- */
+function update(){
+  const eff=effective();R=compute(eff);
+  const {A,H}=eff,okH=Math.abs(H)<1e-6;let html='';const err=[];
+  if(st.mode==='osc'){const ok=A<=360+1e-9;if(!ok)err.push('swing');html=`<span class="${ok?'st-ok':'st-bad'}">Swings 0° → ${r4(A)}° and back ${ok?'✓':'(must not exceed 360°)'}</span><span>Net Δs ${r4(H)} in</span>`}
+  else if(st.mode==='full'){const ok=Math.abs(A-360)<1e-6;if(!ok||!okH)err.push('closure');html=`<span class="${ok?'st-ok':'st-bad'}">Last phase ends at ${r4(A)}° ${ok?'✓':'(needs 360°)'}</span><span class="${okH?'st-ok':'st-bad'}">Σ Δs ${r4(H)} in ${okH?'✓':'≠ 0, track not closed'}</span>`}
+  else{const tg=360/st.N,ok=Math.abs(A-tg)<1e-6;if(!ok||!okH)err.push('closure');html=`<span class="${ok?'st-ok':'st-bad'}">Last phase ends at ${r4(A)}° ${ok?'= 360°/'+st.N+' ✓':'(needs 360°/'+st.N+' = '+r4(tg)+'°)'}</span><span class="${okH?'st-ok':'st-bad'}">Σ Δs ${r4(H)} in ${okH?'✓':'≠ 0, cycles will not join'}</span>`}
+  if(eff.bad.length){err.push('order');html+=`<span class="st-bad">End angles must increase: check ${eff.bad.map(esc).join(', ')}</span>`}
+  if(document.querySelector('#rows input.an.inv')){err.push('angle');html+='<span class="st-bad">Phase end angles must be between 0° and 360°</span>'}
+  if(document.querySelector('input.len.inv:not(:disabled)')){err.push('input');html+='<span class="st-bad">A length field is not a valid number</span>'}
+  if(R&&R.minS< -1e-9){err.push('s');html+=`<span class="st-bad">s drops to ${fmt(R.minS)} in; s must stay ≥ 0</span>`}
+  if(R&&R.denomBad){err.push('c');html+='<span class="st-bad">s + c ≤ 0 somewhere: increase c</span>'}
+  if(R&&!R.denomBad){const ok=R.minRho>st.rr*1.0001;if(!ok)err.push('rho');
+    html+=`<span class="${ok?'st-ok':'st-bad'}">Min pitch-curve radius ${fmt(R.minRho)} in at ${R.minRhoP.toFixed(1)}° ${ok?'> r ✓':'< r: groove wall undercuts'}</span>`}
+  if(!R)err.push('empty');
+  // show problems only; passing checks stay silent
+  $('sums').innerHTML=(html.match(/<span class="st-bad">[\s\S]*?<\/span>/g)||[]).join('');
+  let sz='';
+  if(R){const od=camOD(),gO=2*R.woMax,gI=2*R.wiMin,ok=od>gO+1e-6;if(!ok)err.push('od');
+    // extremes table: kinematics (follower 1) and cam diameters
+    const nv=(c,v)=>fv(c,v).replace('°',''),inf={a:R.kps.some(k=>k.jv),j:R.kps.some(k=>k.jv||k.ja)};
+    const L=v=>`<span title="${toFrac(v)} in">${(+v.toFixed(4))}</span>`;
+    let rows=CH.map(c=>{const vs=R.pts.map(q=>q[c.k]).filter(Number.isFinite),[sym,u]=symU(c),d=inf[c.k]?'†':'';
+      return `<tr><td>${c.t.split(',')[0].replace(/ [sα]$/,'')} ${sym}</td><td>${nv(c,Math.min(...vs))}${d}</td><td>${nv(c,Math.max(...vs))}${d}</td><td>${c.k==='al'?'°':u.trim()}</td></tr>`}).join('');
+    rows+=`<tr class="sep"><td>Groove Ø</td><td>${gI>0?L(gI):'≤ 0'}</td><td>${L(gO)}</td><td>in</td></tr>`+
+      `<tr><td>Cam OD${st.od>0?'':' (auto)'}</td><td></td><td class="${ok?'':'bad'}">${L(od)}</td><td>in</td></tr>`+
+      `<tr><td>Rim</td><td></td><td class="${ok?'':'bad'}">${ok?L((od-gO)/2):'OD too small'}</td><td>${ok?'in':''}</td></tr>`;
+    sz=`<table class="xt"><thead><tr><th></th><th>Min</th><th>Max</th><th></th></tr></thead><tbody>${rows}</tbody>`+
+      (inf.a||inf.j?'<tfoot><tr><td class="ft" colspan="4">† Infinite at phase joins (red arrows); finite extremes shown.</td></tr></tfoot>':'')+'</table>'}
+  $('sizes').innerHTML=sz;
+  exportErr=err;$('dxf').disabled=!!err.length;
+  $('xmsg').innerHTML=err.length?'<span class="st-bad">Fix the errors above to enable export</span>':'';
+  $('scrub').max=R?R.tot:360;
+  drawAll();buildAnim();if(R){psi=Math.min(psi,R.tot);setPsi(psi)}
+}
+renderRows();$('N').value=st.N;setMode(st.mode);setPlay(playing);requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

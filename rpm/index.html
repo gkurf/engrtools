@@ -1,50 +1,62 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RPM Visualizer</title>
-    <link rel="stylesheet" href="styles.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Angle &amp; RPM Visualizer</title>
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="stylesheet" href="../style.css">
 </head>
-
 <body>
-    <div class="input-section">
-        <h1>RPM Visualizer</h1>
-        <div class="input-row">
-            <div>
-                <label for="rpmInput">Speed:</label>
-                <input type="number" id="rpmInput" value="40" placeholder="e.g., 40">
-            </div>
-            <div>
-                <label for="unitSelect">Units:</label>
-                <select id="unitSelect">
-                    <option value="rpm" selected>RPM</option>
-                    <option value="rps">RPS</option>
-                    <option value="rad/s">rad/s</option>
-                    <option value="deg/s">deg/s</option>
-                </select>
-            </div>
-        </div>
-        <div class="input-row">
-            <div class="image-controls">
-                <label for="imageUpload">Custom Image (optional):</label>
-                <div class="image-buttons">
-                    <input type="file" id="imageUpload" accept="image/*">
-                    <button id="resetImage" class="control-button">Reset Image</button>
-                </div>
-            </div>
-        </div>
-        <div id="errorPanel" class="error-panel"></div>
-    </div>
+<h1>Angle &amp; RPM Visualizer</h1>
+<main class="main duo">
 
-    <div id="visualizationContainer" class="visualization-container">
-        <div id="rotatingElement" class="rotating-element">
-            <div class="default-shape"></div>
-        </div>
+  <section class="pan" aria-label="Angle">
+    <h2>Angle</h2>
+    <div class="av-in">
+      <label class="f"><span>Angle</span><input type="text" id="aIn" inputmode="decimal" autocomplete="off" spellcheck="false"
+        title="A number in the chosen unit, or with its own unit: 45 deg, 1.2 rad, 0.25 rev.&#10;π works in expressions: pi/4, 3π/2.&#10;Degrees-minutes-seconds: 12° 30' 15&quot; (or 12 30 15 with DMS selected)."></label>
+      <label class="f"><span>Units</span><select id="aU">
+        <option value="deg">deg</option>
+        <option value="dms">DMS</option>
+        <option value="rad">rad</option>
+        <option value="rev">rev</option>
+      </select></label>
     </div>
+    <input type="range" id="aR" aria-label="Angle slider">
+    <div class="note" id="aNote"></div>
+    <div class="sums" id="aErr"></div>
+    <div class="av-fig"><svg id="aSvg" viewBox="0 0 300 300" role="img" aria-label="Angle drawn from the 0° reference, counterclockwise positive"></svg></div>
+    <table class="xt" id="aTab"></table>
+  </section>
 
-    <script src="script.js"></script>
+  <section class="pan" aria-label="Rotation speed">
+    <h2>Rotation speed <span class="rd" id="sRd"></span></h2>
+    <div class="av-in">
+      <label class="f"><span>Speed</span><input type="text" id="sIn" inputmode="decimal" autocomplete="off" spellcheck="false"
+        title="A number in the chosen unit, or with its own unit: 40 rpm, 3 Hz, 2pi rad/s, 90 deg/s.&#10;Negative = clockwise."></label>
+      <label class="f"><span>Units</span><select id="sU">
+        <option value="rpm">rpm</option>
+        <option value="Hz">Hz</option>
+        <option value="rad/s">rad/s</option>
+        <option value="deg/s">deg/s</option>
+      </select></label>
+    </div>
+    <input type="range" id="sR" aria-label="Speed slider, ±120 rpm">
+    <div class="note" id="sNote"></div>
+    <div class="sums" id="sErr"></div>
+    <div class="av-fig"><svg id="sSvg" viewBox="0 0 300 300" role="img" aria-label="Rotating bar at the chosen speed, counterclockwise positive"></svg></div>
+    <div class="ctlrow" style="justify-content:center;margin-bottom:8px">
+      <button class="btn" id="play" type="button" style="min-width:5em">Pause</button>
+      <label class="btn file-btn">Custom image…<input type="file" id="img" accept="image/*"></label>
+      <button class="btn" id="imgReset" type="button" hidden>Reset image</button>
+    </div>
+    <table class="xt" id="sTab"></table>
+  </section>
+
+</main>
+<footer class="foot">&copy; 2026 Gabriel Kurfman</footer>
+<script src="../parse.js"></script>
+<script src="script.js"></script>
 </body>
-
 </html>

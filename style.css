@@ -1,0 +1,126 @@
+/* engrtools shared stylesheet */
+:root{--crv:#1d4ed8;--bg:#fff;--ink:#111;--mut:#666;--line:#d8d8d8;--pan:#f6f6f6;--metal:#d4d0cc;--acc:#d9370f;--ok:#2d6b3c}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+h1,h2,h3{margin:0;font-weight:600}
+h1{font-size:20px;padding:12px 16px;border-bottom:1px solid var(--ink)}
+a{color:inherit}
+input,select,button{font:inherit;color:var(--ink)}
+input[type=number],input[type=text],select{background:#fff;border:1px solid var(--line);border-radius:3px;padding:4px 6px;height:32px;width:100%}
+input:disabled{opacity:.45}
+input.inv{border-color:var(--acc);background:#fff3f0}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* ---------- shared components ---------- */
+.main{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:16px;align-items:start}
+@media(min-width:900px){.main{grid-template-columns:minmax(22rem,40%) minmax(0,1fr)}.main.duo{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.wrap{max-width:820px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+.lcol,.rgt{display:flex;flex-direction:column;gap:12px}
+.pan{background:var(--pan);border:1px solid var(--line);border-radius:4px;padding:10px}
+.pan h2{font-size:15px;margin:0 0 6px}
+.pan h2+*{margin-top:0}
+.pan h2:not(:first-child){margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.pan p{margin:0 0 8px;font-size:12px;color:var(--mut)}
+label.f{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:2px}
+label.f span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+label.f[hidden]{display:none}
+.btn{border:1px solid var(--ink);background:#fff;border-radius:3px;height:32px;padding:0 10px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+.btn:hover{background:var(--ink);color:#fff}
+.btn:disabled{opacity:.4;cursor:not-allowed;background:#fff;color:var(--ink)}
+.btn.x{border:0;background:none;padding:0 4px;color:var(--mut);font-size:18px;line-height:1}
+.btn.x:hover{color:var(--acc);background:none}
+.btn.add{width:32px;padding:0;font-size:18px;line-height:1;margin-top:4px}
+.sums{display:flex;flex-direction:column;gap:2px;margin-top:8px;font-size:12px}
+.sums:empty{display:none}
+.st-ok{color:var(--ok)}.st-bad{color:var(--acc);font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--ink);border-radius:3px;overflow:hidden}
+.seg button{border:0;background:#fff;height:28px;padding:0 10px;cursor:pointer;font-size:12px}
+.seg button+button{border-left:1px solid var(--ink)}
+.seg button[aria-pressed=true]{background:var(--ink);color:#fff}
+.seg button:disabled{opacity:.4;cursor:not-allowed}
+.ctlrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px;margin:0}
+.xt{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+.xt th{font-weight:500;color:var(--mut);text-align:right;padding:2px 4px;border-bottom:1px solid var(--line)}
+.xt th:first-child,.xt td:first-child{text-align:left;padding-left:0}
+.xt td{padding:2px 4px;text-align:right;white-space:nowrap}
+.xt td:last-child,.xt th:last-child{text-align:left;color:var(--mut)}
+.xt tr.sep td{border-top:1px solid var(--line)}
+.xt .bad{color:var(--acc);font-weight:600}
+.xt .ft{color:var(--mut);text-align:left;padding-top:4px;white-space:normal}
+.xt tr.cur td{color:var(--acc);font-weight:600}
+svg text{font:12px system-ui,sans-serif;fill:var(--mut);paint-order:stroke;stroke:#fff;stroke-width:3px}
+
+/* ---------- hub ---------- */
+.hub-sub{margin:0;padding:8px 16px 0;color:var(--mut);font-size:13px}
+.tools{display:grid;grid-template-columns:repeat(auto-fill,minmax(16rem,1fr));gap:12px;padding:16px;max-width:1100px}
+.tool{display:flex;gap:12px;align-items:flex-start;text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:4px;padding:12px;background:var(--bg)}
+.tool:hover{border-color:var(--ink)}
+.tool:hover h2{color:var(--acc)}
+.tool svg{flex:none;width:40px;height:40px;color:var(--ink)}
+.tool h2{font-size:15px;margin:0 0 2px}
+.tool p{margin:0;font-size:12px;color:var(--mut)}
+
+/* ---------- cam designer ---------- */
+.g3{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.g2{display:grid;grid-template-columns:minmax(0,1fr) 7rem;gap:6px;margin-bottom:8px}
+.ph{width:100%;border-collapse:collapse}
+.ph th{text-align:left;font-weight:500;font-size:12px;color:var(--mut);padding:0 2px 3px;white-space:nowrap}
+.ph td{padding:2px}
+.ph .an,.ph .ds{text-align:right}
+.ph td:nth-child(1){width:3.2rem}.ph td:nth-child(2),.ph td:nth-child(3){width:4.2rem}.ph td:nth-child(5){width:1.6rem}
+.anim{border:1px solid var(--line);border-radius:4px;padding:6px}
+.afig{position:relative;aspect-ratio:16/9}
+.afig>svg{position:absolute;inset:0;width:100%;height:100%}
+.bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:end;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.bar .unit{flex:0 0 10rem}.bar .psi{flex:2 1 200px}.bar .spd{flex:1 1 200px}
+.ch h3{font-size:13px;margin:0 20px 0 64px;display:flex;align-items:baseline;gap:14px}
+.ch h3 .t{margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rd{font-weight:500;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rd{color:var(--acc);min-width:10.5em;text-align:right}.rd b{font-weight:600}
+.fig{position:relative;height:clamp(110px,14vh,160px);touch-action:pan-y}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}
+
+/* ---------- fraction calculator ---------- */
+.fr-in{display:grid;grid-template-columns:minmax(0,1fr) 8rem;gap:6px}
+.note{margin-top:6px;font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+.note:empty{display:none}
+.fgrid{display:flex;flex-direction:column;gap:6px}
+.fcard{display:flex;border:1px solid var(--line);border-radius:4px;overflow:hidden;position:relative;background:var(--bg)}
+.fcard .cbar{width:44px;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:600}
+.fcard .cbar .fraction{font-size:12px}
+.fcard .fc{flex:1;padding:6px 10px;display:flex;flex-direction:column;gap:2px}
+.fcard .fd{font-size:17px;font-weight:600}
+.fcard .bd{font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+.fcard .bd b{color:var(--ink);font-weight:500}
+.fcard .exact{position:absolute;top:6px;right:8px;font-size:11px;color:var(--ok);border:1px solid var(--ok);border-radius:3px;padding:0 5px}
+.whole-number{display:inline-block;vertical-align:middle}
+.fraction{display:inline-block;text-align:center;vertical-align:middle;font-size:.75em;line-height:1.15;margin-left:.15em}
+.fraction-top{display:block}
+.fraction-bottom{display:block;border-top:1px solid;width:100%}
+.fsep{color:var(--mut);margin:0 .4rem;vertical-align:middle;font-weight:400}
+.ruler-box{border:1px solid var(--line);border-radius:4px;padding:30px 36px 16px;overflow:hidden;background:var(--bg)}
+.ruler{height:100px;position:relative}
+.ruler::after{content:'';position:absolute;bottom:0;left:0;right:0;height:1px;background:var(--ink)}
+.tick-mark{position:absolute;bottom:0;transform:translateX(-50%)}
+.tick-label{position:absolute;white-space:nowrap;font-size:12px}
+.ball-indicator{position:absolute;bottom:-5px;width:10px;height:10px;background:var(--acc);border-radius:50%;transform:translateX(-50%);z-index:2}
+
+/* ---------- angle & speed ---------- */
+.av-in{display:grid;grid-template-columns:minmax(0,1fr) 7.5rem;gap:6px}
+.pan h2 .rd{float:right;min-width:0}
+.av-fig{position:relative;aspect-ratio:1/1;width:min(100%,340px);margin:8px auto;background:var(--bg);border:1px solid var(--line);border-radius:4px}
+
+.av-fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.av-fig image{pointer-events:none}
+.file-btn{position:relative;overflow:hidden}
+.file-btn input{position:absolute;inset:0;opacity:0;cursor:pointer}
+
+/* ---------- footer: same method as gabekurfman.com. Body is a full-height column and the
+   footer's margin-top:auto pushes it to the bottom of the window when the page is short ---------- */
+body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
+.wrap{width:100%}
+.foot{margin-top:auto;padding:12px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--mut)}
