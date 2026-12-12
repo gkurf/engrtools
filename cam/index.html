@@ -14,7 +14,7 @@
 <div class="lcol">
   <section class="pan" aria-label="Inputs">
     <div class="g3">
-      <label class="f"><span title="Twice the distance from cam center to roller center at s = 0">Base Ø, 2c (in)</span><input id="cD" class="len" type="text" inputmode="decimal" placeholder="e.g. 7/8"></label>
+      <label class="f"><span title="Twice c: the roller-center distance along the follower axis at s = 0. Base-circle radius is √(c² + e²).">Base Ø, 2c (in)</span><input id="cD" class="len" type="text" inputmode="decimal" placeholder="e.g. 7/8"></label>
       <label class="f"><span>e, offset (in)</span><input id="e" class="len" type="text" inputmode="decimal" placeholder="e.g. 7/8"></label>
       <label class="f"><span>Roller Ø (in)</span><input id="rD" class="len" type="text" inputmode="decimal" placeholder="e.g. 7/8"></label>
       <label class="f"><span>Cam OD (in)</span><input id="od" class="len" type="text" inputmode="decimal" placeholder="auto" title="Leave blank for auto"></label>
@@ -29,10 +29,12 @@
       <label class="f" id="repBox"><span>Repeats N</span><input id="N" type="number" min="1" max="12" step="1"></label>
     </div>
     <table class="ph">
-      <thead><tr><th>Phase</th><th title="Absolute cam angle at which this phase ends">Ends ψ (°)</th><th>Δs (in)</th><th>Transition</th><th></th></tr></thead>
+      <colgroup><col class="c-nm"><col class="c-ag"><col class="c-du"><col class="c-ag"><col class="c-ds"><col><col class="c-bl"><col class="c-x"></colgroup>
+      <thead><tr><th>Phase</th><th class="ag" title="Cam angle at which the phase starts (computed)">Start</th><th title="Cam angle this phase lasts; phases run back to back. Accepts expressions such as 360/7." class="r">Δψ (°)</th><th class="ag" title="Cam angle at which the phase ends (computed)">End</th><th class="r">Δs (in)</th><th title="Motion law for this phase">Law</th><th title="Blend, in cam degrees: a cycloidal velocity ramp at each end of the phase (uniform velocity and log spiral only). Removes the velocity jump and the corner in the groove.">Blend</th><th></th></tr></thead>
       <tbody id="rows"></tbody>
+      <tfoot><tr><td></td><td></td><td class="tv" id="totA"></td><td></td><td class="tv" id="totH"></td><td class="tn" colspan="2" id="totN" aria-live="polite"></td>
+        <td><button class="btn x" id="add" type="button" aria-label="Add phase" title="Add phase (fills the remaining angle)">+</button></td></tr></tfoot>
     </table>
-    <button class="btn add" id="add" type="button" aria-label="Add phase" title="Add phase">+</button>
     <div class="sums" id="sums"></div>
   </section>
   <div class="anim">
@@ -47,6 +49,21 @@
     <div class="afig"><svg id="anim" role="img" aria-label="Cam groove profile under a translating roller follower"></svg></div>
     <div class="sums" id="sizes" style="padding:8px 2px 2px;border-top:1px solid var(--line)"></div>
   </div>
+  <section class="pan" aria-label="Optimizer">
+    <h2>Optimize</h2>
+    <div class="og">
+      <label class="f o-obj"><span>Objective</span><select id="oObj" title="Cam OD, roller and phase durations/laws/blends are always held. Lift scales every Δs by one factor.">
+        <option value="lift">Max lift (e fixed)</option>
+        <option value="liftE">Max lift (e free)</option>
+        <option value="alpha">Min |α| (lift fixed)</option>
+      </select></label>
+      <label class="f o-n"><span title="Minimum material between the groove's outer wall and the cam OD">Min rim (in)</span><input id="oT" class="len opt" type="text" inputmode="decimal"></label>
+      <label class="f o-n"><span title="Largest allowed |α| anywhere in the cycle">Max |α| (°)</span><input id="aMax" class="ang opt" type="text" inputmode="decimal"></label>
+      <button class="btn" id="solve" type="button">Solve</button>
+      <button class="btn" id="apply" type="button" disabled>Apply</button>
+    </div>
+    <div class="sums" id="omsg" aria-live="polite"></div>
+  </section>
   <section class="pan" aria-label="Export">
     <h2>DXF export</h2>
     <div class="ctlrow">
@@ -77,19 +94,50 @@
 const PI=Math.PI;
 const LAWS={
   dwell:{n:'Dwell',f:x=>[0,0,0,0]},
-  uv:{n:'Uniform vel.',f:x=>[x,1,0,0]},
+  uv:{n:'Uniform vel.',bl:true,f:x=>[x,1,0,0]},
+  log:{n:'Log spiral',bl:true,f:null}, // constant pressure angle; built per phase in lawFn
   par:{n:'Parabolic',f:x=>x<.5?[2*x*x,4*x,4,0]:[1-2*(1-x)**2,4*(1-x),-4,0]},
   shm:{n:'Harmonic',f:x=>[(1-Math.cos(PI*x))/2,PI/2*Math.sin(PI*x),PI*PI/2*Math.cos(PI*x),-(PI**3)/2*Math.sin(PI*x)]},
   cyc:{n:'Cycloidal',f:x=>[x-Math.sin(2*PI*x)/(2*PI),1-Math.cos(2*PI*x),2*PI*Math.sin(2*PI*x),4*PI*PI*Math.cos(2*PI*x)]}
 };
+/* Per-phase law, returning y(x) = [s, s′, s″, s‴] normalized by h and β like LAWS (x = 0…1).
+   Uniform velocity and log spiral take an optional blend: a cycloidal velocity ramp of δ at each end,
+     s′ = w(θ)·(A + k(s + c)),  w rising 0 → 1 over δ (w′ = w″ = 0 at both ends of the ramp), 1 between.
+   uv:  k = 0, A = h/(β − δ).
+   log: A = e, k chosen so the phase moves h; where w = 1, tan α = (s′ − e)/(s + c) = k (constant).
+   With W = ∫w dθ the solution is closed-form: s − s0 = (c + s0)(e^{kW} − 1) + A·W·(e^{kW} − 1)/(kW).
+   Returns null if no k gives the requested Δs. */
+const phi=x=>Math.abs(x)<1e-6?1+x/2+x*x/6:Math.expm1(x)/x;
+function lawFn(law,aDeg,h,s0,blDeg,g=st){
+  const L=LAWS[law];
+  if(!L.bl)return L.f;
+  if(Math.abs(h)<1e-12)return LAWS.dwell.f;
+  const b=aDeg*PI/180,d=Math.min(Math.max(0,blDeg||0),aDeg/2)*PI/180,Wt=b-d,S0=g.c+s0,TP=2*PI;
+  let k=0,A;
+  if(law==='uv')A=h/Wt;
+  else{A=g.e;const G=q=>S0*Math.expm1(q*Wt)+A*Wt*phi(q*Wt)-h,g0=G(0);
+    if(Math.abs(g0)>1e-15){let lo=0,hi=(g0<0?1:-1)/Wt,n=0;
+      while(G(hi)*g0>0&&n<60){lo=hi;hi*=2;n++}
+      if(!(G(hi)*g0<=0))return null;
+      for(let i=0;i<200;i++){const m=(lo+hi)/2;if(G(m)*g0>0)lo=m;else hi=m}
+      k=(lo+hi)/2}}
+  // window w, w′, w″ (per radian) and its integral W at θ = t
+  const ramp=u=>[u-Math.sin(TP*u)/TP,1-Math.cos(TP*u),TP*Math.sin(TP*u),d*(u*u/2+(Math.cos(TP*u)-1)/(TP*TP))];
+  const win=t=>{if(d>0&&t<d){const [w,r1,r2,R]=ramp(t/d);return [w,r1/d,r2/(d*d),R]}
+    if(d>0&&t>b-d){const [w,r1,r2,R]=ramp((b-t)/d);return [w,-r1/d,r2/(d*d),Wt-R]}
+    return [1,0,0,t-d/2]};
+  return x=>{const t=x*b,[w,w1,w2,W]=win(t),kW=k*W;
+    const ds=S0*Math.expm1(kW)+A*W*phi(kW),Ac=A+k*(S0+ds),v=w*Ac,a=w1*Ac+w*k*v,j=w2*Ac+2*k*w1*v+w*k*a;
+    return [ds/h,v*b/h,a*b*b/h,j*b**3/h]};
+}
 
 /* parseLen, toFrac: ../parse.js (decimals, fractions, mixed numbers, arithmetic, ft/mm/cm/m) */
-// Defaults: [name, ends ψ (°), Δs (in), law]
-const DEF={cD:'1 1/2',e:'0',rD:'1/4',od:''};
-const T0=[['D1',90,'0','dwell'],['R1',180,'1/2','uv'],['D2',270,'0','dwell'],['R2',360,'-1/2','uv']];
+// Defaults: [name, duration Δψ (°), Δs (in), law]
+const DEF={cD:'1 1/2',e:'0',rD:'1/4',od:'',oT:'1/4'};
+const T0=[['D1',90,'0','dwell'],['R1',90,'1/2','uv'],['D2',90,'0','dwell'],['R2',90,'-1/2','uv']];
 const $=id=>document.getElementById(id);
-const st={c:parseLen(DEF.cD)/2,e:parseLen(DEF.e),rr:parseLen(DEF.rD)/2,od:0,nf:1,part:'inner',rpm:10,unit:'rad',mode:'full',N:2,
-  ph:T0.map(r=>({n:r[0],end:r[1],hs:r[2],h:parseLen(r[2]),law:r[3]}))};
+const st={c:parseLen(DEF.cD)/2,e:parseLen(DEF.e),rr:parseLen(DEF.rD)/2,od:0,obj:'lift',oT:.25,amax:30,nf:1,part:'inner',rpm:10,unit:'rad',mode:'full',N:2,
+  ph:T0.map(r=>({n:r[0],du:r[1],dus:String(r[1]),hs:r[2],h:parseLen(r[2]),law:r[3],bl:0}))};
 
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=v=>{if(!isFinite(v))return '∞';const a=Math.abs(v);if(a<1e-8)return '0';if(a>=1e5||a<1e-4)return v.toExponential(2);if(a>=100)return v.toFixed(0);if(a>=10)return String(+v.toFixed(1));return String(+v.toFixed(3))};
@@ -102,6 +150,7 @@ const bindLen=(id,set,ok=v=>true,blank)=>{const el=$(id);el.value=DEF[id];markLe
   el.addEventListener('input',()=>{if(blank!==undefined&&!el.value.trim()){el.classList.remove('inv');el.title='';set(blank);update();return}
     const v=parseLen(el.value),good=isFinite(v)&&ok(v);el.classList.toggle('inv',!good);markLen(el,v);if(good){set(v);update()}})};
 bindLen('cD',v=>st.c=v/2);bindLen('e',v=>st.e=v);bindLen('rD',v=>st.rr=v/2,v=>v>0);bindLen('od',v=>st.od=v,v=>v>0,0);
+bindLen('oT',v=>st.oT=v,v=>v>=0);
 $('N').addEventListener('input',()=>{const v=parseFloat($('N').value);if(Number.isInteger(v)&&v>=1&&v<=12){st.N=v;update()}});
 $('rpm').value=st.rpm;$('spd').value=st.rpm;
 $('spd').addEventListener('input',e=>{st.rpm=+e.target.value;$('rpm').value=st.rpm;update()});
@@ -113,78 +162,105 @@ $('part').addEventListener('click',ev=>{const b=ev.target.closest('button[data-p
 const setMode=m=>{st.mode=m;$('mode').value=m;$('repBox').hidden=m!=='rep';$('nf').disabled=m==='osc';
   $('part').querySelectorAll('button').forEach(b=>b.disabled=m==='osc'&&b.dataset.part!=='both');setPart(st.part);$('nfNote').textContent=m==='osc'?'Oscillating track: one follower only':st.nf>1?'Charts follow follower 1':'';update()};
 $('mode').onchange=e=>setMode(e.target.value);
-// arrow keys step length fields by 1/16" (Shift: 1/4")
+// arrow keys step length fields by 1/16" (Shift: 1/4") and angle fields by 1° (Shift: 5°)
+const angOf=s=>{const r=parseAngle(s,'deg');return r?r.deg:NaN};
 document.addEventListener('keydown',ev=>{const t=ev.target;
-  if(!t.classList||!t.classList.contains('len')||t.disabled||(ev.key!=='ArrowUp'&&ev.key!=='ArrowDown'))return;
-  const v=parseLen(t.value);if(!isFinite(v))return;ev.preventDefault();
-  const d=(ev.shiftKey?1/4:1/16)*(ev.key==='ArrowUp'?1:-1);t.value=toFrac(v+d);t.dispatchEvent(new Event('input',{bubbles:true}))});
+  if(!t.classList||t.disabled||(ev.key!=='ArrowUp'&&ev.key!=='ArrowDown'))return;
+  const len=t.classList.contains('len');if(!len&&!t.classList.contains('ang'))return;
+  const v=len?parseLen(t.value):angOf(t.value);if(!isFinite(v))return;ev.preventDefault();
+  const sg=ev.key==='ArrowUp'?1:-1;
+  if(len)t.value=toFrac(v+sg*(ev.shiftKey?1/4:1/16));
+  else{const nv=v+sg*(ev.shiftKey?5:1);if(t.dataset.min==='0'?nv<0:nv<=0)return;t.value=String(r4(nv))}
+  t.dispatchEvent(new Event('input',{bubbles:true}))});
 
 function renderRows(){
   $('rows').innerHTML=st.ph.map((p,i)=>`<tr data-i="${i}">
    <td><input class="nm" type="text" value="${esc(p.n)}" aria-label="Phase name"></td>
-   <td><input class="an" type="number" step="1" min="0" max="360" value="${p.end}" aria-label="Phase ends at cam angle, degrees"></td>
+   <td class="ag st0"></td>
+   <td><input class="du ang" type="text" inputmode="decimal" value="${esc(p.dus)}" aria-label="Phase duration, degrees"></td>
+   <td class="ag ends"></td>
    <td><input class="ds len" type="text" inputmode="decimal" value="${esc(p.hs)}" title="= ${+p.h.toFixed(5)} in" ${p.law==='dwell'?'disabled':''} aria-label="Translation, inches"></td>
-   <td><select class="lw" aria-label="Transition law">${Object.entries(LAWS).map(([k,l])=>`<option value="${k}" ${k===p.law?'selected':''}>${l.n}</option>`).join('')}</select></td>
+   <td><select class="lw" aria-label="Motion law">${Object.entries(LAWS).map(([k,l])=>`<option value="${k}" ${k===p.law?'selected':''}>${l.n}</option>`).join('')}</select></td>
+   <td><input class="bl" type="number" step="1" min="0" value="${p.bl||0}" ${LAWS[p.law].bl?'':'disabled'} aria-label="Blend at each end of the phase, degrees"></td>
    <td><button class="btn x" type="button" data-del="${i}" aria-label="Delete phase">×</button></td></tr>`).join('');
 }
 $('rows').addEventListener('input',ev=>{
   const tr=ev.target.closest('tr[data-i]');if(!tr)return;const p=st.ph[+tr.dataset.i];const t=ev.target;
   if(t.classList.contains('nm'))p.n=t.value;
-  else if(t.classList.contains('an')){const v=parseFloat(t.value),good=isFinite(v)&&v>=0&&v<=360;t.classList.toggle('inv',!good);if(good)p.end=v}
+  else if(t.classList.contains('du')){p.dus=t.value;const v=angOf(t.value),good=isFinite(v)&&v>0;t.classList.toggle('inv',!good);t.title=good?`= ${r4(v)}°`:'Duration must be an angle > 0° (e.g. 45, 360/7, 0.25 rev)';p.du=good?v:NaN}
   else if(t.classList.contains('ds')){p.hs=t.value;const v=parseLen(t.value);t.classList.toggle('inv',!isFinite(v));markLen(t,v);if(isFinite(v))p.h=v}
-  else if(t.classList.contains('lw')){p.law=t.value;const ds=tr.querySelector('.ds');if(p.law==='dwell'){p.h=0;p.hs='0';ds.value='0';ds.classList.remove('inv')}ds.disabled=p.law==='dwell'}
+  else if(t.classList.contains('bl')){const v=parseFloat(t.value),good=isFinite(v)&&v>=0;t.classList.toggle('inv',!good);if(good)p.bl=v}
+  else if(t.classList.contains('lw')){p.law=t.value;const ds=tr.querySelector('.ds');if(p.law==='dwell'){p.h=0;p.hs='0';ds.value='0';ds.classList.remove('inv')}ds.disabled=p.law==='dwell';tr.querySelector('.bl').disabled=!LAWS[p.law].bl}
   update();
 });
 $('rows').addEventListener('click',ev=>{const b=ev.target.closest('[data-del]');if(!b||st.ph.length<2)return;st.ph.splice(+b.dataset.del,1);renderRows();update()});
-$('add').onclick=()=>{st.ph.push({n:'P'+(st.ph.length+1),end:Math.min(360,(st.ph.length?st.ph[st.ph.length-1].end:0)+30),h:0,hs:'0',law:'cyc'});renderRows();update()};
+const target=()=>st.mode==='rep'?360/st.N:360;
+$('add').onclick=()=>{const left=target()-st.ph.reduce((a,p)=>a+(p.du>0?p.du:0),0),du=left>1e-6?r4(left):30;
+  st.ph.push({n:'P'+(st.ph.length+1),du,dus:String(du),h:0,hs:'0',law:'cyc',bl:0});renderRows();update()};
 
 /* ---------- program → effective phases ---------- */
 function effective(){
-  let prev=0;const bad=[],ph=[];
-  st.ph.forEach(p=>{const a=p.end-prev;if(a>1e-9){ph.push({n:p.n,a,h:p.law==='dwell'?0:p.h,law:p.law});prev=p.end}else bad.push(p.n)});
-  const A=prev,H=ph.reduce((s,p)=>s+p.h,0);
-  if(st.mode==='rep'){const out=[];for(let k=0;k<st.N;k++)ph.forEach(p=>out.push({...p,n:k?`${p.n}·${k+1}`:p.n}));return {ph:out,A,H,bad}}
-  return {ph,A,H,bad};
+  let A=0;const bad=[],ph=[];
+  st.ph.forEach(p=>{const a=p.du;if(a>1e-9){ph.push({n:p.n,a,h:p.law==='dwell'?0:p.h,law:p.law,bl:LAWS[p.law].bl?p.bl||0:0});A+=a}else bad.push(p.n)});
+  const H=ph.reduce((s,p)=>s+p.h,0);
+  const blBad=ph.filter(p=>p.bl>p.a/2+1e-9).map(p=>`${p.n} (max ${r4(p.a/2)}°)`);
+  if(st.mode==='rep'){const out=[];for(let k=0;k<st.N;k++)ph.forEach(p=>out.push({...p,n:k?`${p.n}·${k+1}`:p.n}));return {ph:out,A,H,bad,blBad}}
+  return {ph,A,H,bad,blBad};
 }
 
 /* ---------- kinematics ---------- */
 let R=null;
 // pitch-curve radius of curvature from s, s′, s″ (per radian)
-function rhoAt(s,d1,d2){const S=st.c+s,e=st.e,cr=S*(d2-S)-(d1-e)*(2*d1-e);return Math.hypot(S,d1-e)**3/Math.abs(cr)}
-function compute(eff){
+function rhoAt(s,d1,d2,g=st){const S=g.c+s,e=g.e,cr=S*(d2-S)-(d1-e)*(2*d1-e);return Math.hypot(S,d1-e)**3/Math.abs(cr)}
+// g: design {c, e, rr, mode, unit, rpm}; the page state by default, a candidate design in the optimizer
+function compute(eff,g=st){
   const ph=eff.ph,tot=ph.reduce((s,p)=>s+p.a,0);
   if(!ph.length||tot<=0)return null;
-  const w=2*PI*st.rpm/60,tm=st.unit==='time';
+  const w=2*PI*(g.rpm||0)/60,tm=g.unit==='time';
   const k1=tm?w:1,k2=tm?w*w:1,k3=tm?w**3:1; // time units: in/s, in/s², in/s³
-  const pts=[],segs=[];let p0=0,s0=0;
+  const pts=[],segs=[],lawBad=[];let p0=0,s0=0;
   ph.forEach((p,si)=>{
-    const L=LAWS[p.law],b=p.a*PI/180,h=p.h;
-    const N=Math.max(12,Math.round(p.a*4));const xs=[];for(let k=0;k<=N;k++)xs.push(k/N);
-    if(p.law==='par'){xs.push(.5-1e-9,.5);xs.sort((a,b)=>a-b)}
+    const b=p.a*PI/180,h=p.h;
+    let f=lawFn(p.law,p.a,h,s0,p.bl,g);if(!f){lawBad.push(p.n);f=LAWS.uv.f}
+    // samples per degree: 4, or fewer for optimizer trials (g.res)
+    const N=Math.max(12,Math.round(p.a*(g.res||4)));const xs=[];for(let k=0;k<=N;k++)xs.push(k/N);
+    if(p.law==='par')xs.push(.5-1e-9,.5);
+    if(p.bl>0){const u=Math.min(p.bl,p.a/2)/p.a;xs.push(u,1-u)}
+    xs.sort((a,b)=>a-b);
     const first=pts.length;
-    for(const x of xs){const y=L.f(x);const d1=h/b*y[1],d2=h/b/b*y[2];const s=s0+h*y[0];
-      pts.push({p:p0+x*p.a,s,v:d1*k1,a:d2*k2,j:h/b**3*y[3]*k3,al:Math.atan2(d1-st.e,s+st.c)*180/PI,seg:si,d1,rho:rhoAt(s,d1,d2)});}
-    segs.push({i0:first,i1:pts.length-1,law:p.law,p0,p1:p0+p.a,n:p.n,h,s0});
+    for(const x of xs){const y=f(x);const d1=h/b*y[1],d2=h/b/b*y[2];const s=s0+h*y[0];
+      pts.push({p:p0+x*p.a,s,v:d1*k1,a:d2*k2,j:h/b**3*y[3]*k3,al:Math.atan2(d1-g.e,s+g.c)*180/PI,seg:si,d1,rho:rhoAt(s,d1,d2,g)});}
+    segs.push({i0:first,i1:pts.length-1,law:p.law,f,p0,p1:p0+p.a,n:p.n,h,s0});
     p0+=p.a;s0+=h;
   });
   const mx=k=>Math.max(1e-12,...pts.map(q=>Math.abs(q[k])));
   const mv=mx('v'),ma=mx('a');
   // jumps in v (infinite a) or a (infinite j) at phase joins, wrapping 360°→0° unless oscillating
-  const kps=segs.map((sg,i)=>{if(i===0&&st.mode==='osc')return {p:0,dv:0,da:0,jv:false,ja:false};const prev=segs[(i-1+segs.length)%segs.length];const A=pts[prev.i1],B=pts[sg.i0];
-    return {p:sg.p0,dv:B.v-A.v,da:B.a-A.a,jv:Math.abs(B.v-A.v)>1e-6*mv,ja:Math.abs(B.a-A.a)>1e-6*ma}});
+  const kps=segs.map((sg,i)=>{if(i===0&&g.mode==='osc')return {p:0,dv:0,da:0,jv:false,ja:false};const prev=segs[(i-1+segs.length)%segs.length];const A=pts[prev.i1],B=pts[sg.i0];
+    return {p:sg.p0,ia:prev.i1,ib:sg.i0,dv:B.v-A.v,da:B.a-A.a,jv:Math.abs(B.v-A.v)>1e-6*mv,ja:Math.abs(B.a-A.a)>1e-6*ma}});
   segs.forEach((sg,si)=>{if(sg.law==='par'&&sg.h!==0){const mid=sg.p0+(sg.p1-sg.p0)/2;const k=pts.findIndex((q,ix)=>ix>sg.i0&&q.seg===si&&Math.abs(q.p-mid)<1e-6);
     if(k>0)kps.push({p:mid,dv:0,da:pts[k+1].a-pts[k].a,jv:false,ja:true})}});
   let minRho=Infinity,minRhoP=0;pts.forEach(q=>{if(q.rho<minRho){minRho=q.rho;minRhoP=q.p}});
   // groove wall extents (radius from cam center)
-  let woMax=0,wiMin=Infinity;pts.forEach(q=>{const g=camPt(q.p,st.c+q.s,q.d1);woMax=Math.max(woMax,Math.hypot(...g.o));wiMin=Math.min(wiMin,Math.hypot(...g.i))});
-  if(st.mode==='osc'){const a=pts[0],z=pts[pts.length-1];for(const q of [a,z]){const R0=Math.hypot(...camPt(q.p,st.c+q.s,q.d1).p);woMax=Math.max(woMax,R0+st.rr);wiMin=Math.min(wiMin,R0-st.rr)}}
-  return {pts,segs,kps,tot,minS:Math.min(...pts.map(q=>q.s)),denomBad:pts.some(q=>q.s+st.c<=0),minRho,minRhoP,woMax,wiMin};
+  const wall=q=>camPt(q.p,g.c+q.s,q.d1,g);
+  let woMax=0,wiMin=Infinity;pts.forEach(q=>{const w=wall(q);woMax=Math.max(woMax,Math.hypot(...w.o));wiMin=Math.min(wiMin,Math.hypot(...w.i))});
+  // at a velocity jump the wall on the outside of the corner is an arc of roller radius about the corner point;
+  // it reaches |P| ± r if the radial direction falls inside the arc
+  const TP=2*PI,m2=x=>((x%TP)+TP)%TP,ang=(u,v)=>Math.atan2(u[0]*v[1]-u[1]*v[0],u[0]*v[0]+u[1]*v[1]),neg=v=>[-v[0],-v[1]];
+  const inSweep=(a,b,x,ccw)=>{const f=ccw?1:-1;return m2(f*ang(a,x))<=m2(f*ang(a,b))+1e-12};
+  kps.forEach(k=>{if(!k.jv)return;const A=wall(pts[k.ia]),B=wall(pts[k.ib]),P=A.p,pl=Math.hypot(...P);if(pl<1e-12)return;
+    const turn=A.t[0]*B.t[1]-A.t[1]*B.t[0],u=[P[0]/pl,P[1]/pl],nA=[-A.t[1],A.t[0]],nB=[-B.t[1],B.t[0]];
+    if(turn<0&&inSweep(nA,nB,u,false))woMax=Math.max(woMax,pl+g.rr);           // right turn: outer wall arcs
+    if(turn>0&&inSweep(neg(nA),neg(nB),neg(u),true))wiMin=Math.min(wiMin,pl-g.rr)}); // left turn: inner wall arcs
+  if(g.mode==='osc'){const a=pts[0],z=pts[pts.length-1];for(const q of [a,z]){const R0=Math.hypot(...wall(q).p);woMax=Math.max(woMax,R0+g.rr);wiMin=Math.min(wiMin,R0-g.rr)}}
+  return {pts,segs,kps,tot,lawBad,minS:Math.min(...pts.map(q=>q.s)),denomBad:pts.some(q=>q.s+g.c<=0),minRho,minRhoP,woMax,wiMin,
+    amax:Math.max(...pts.map(q=>Math.abs(q.al)))};
 }
 function idxAt(psi){const P=R.pts;let lo=0,hi=P.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(P[m].p<=psi)lo=m;else hi=m}return Math.abs(P[hi].p-psi)<Math.abs(P[lo].p-psi)?hi:lo}
 
 // pitch point, groove walls and unit tangent in the cam frame
-function camPt(psiDeg,S,d1){
-  const t=psiDeg*PI/180,co=Math.cos(t),si=Math.sin(t),e=st.e,r=st.rr;
+function camPt(psiDeg,S,d1,g=st){
+  const t=psiDeg*PI/180,co=Math.cos(t),si=Math.sin(t),e=g.e,r=g.rr;
   const rot=(x,y)=>[x*co+y*si,-x*si+y*co];
   const [X,Y]=rot(e,S),tl=Math.hypot(S,d1-e)||1,[tx,ty]=rot(S/tl,(d1-e)/tl),nx=-ty,ny=tx;
   return {p:[X,Y],i:[X-r*nx,Y-r*ny],o:[X+r*nx,Y+r*ny],t:[tx,ty]};
@@ -248,10 +324,9 @@ function buildAnim(){
   const part=st.mode==='osc'?'both':st.part,vis=part==='inner'?R.woMax:plate; // outermost radius actually drawn
   const smax=Math.max(...P.map(q=>q.s)),stemTop=Math.max(c+smax+r+.3*Rp,plate+.25*Rp),La=Math.max(3*r,.45*Rp);
   const nf=st.mode==='osc'?1:st.nf,smin=Math.min(...P.map(q=>q.s));
-  // with several followers, stems stop just outside the plate so the whole picture fits
   // stems stop just outside the plate so the whole picture fits
   const stemL=vis+.3*Rp-c-smin,ext=Math.max(vis,c+smax+stemL);
-  const x0=nf>1?-ext:-vis,x1=-x0,y0=nf>1?-ext:-vis,y1=nf>1?ext:ext,m=30;
+  const x0=nf>1?-ext:-vis,x1=-x0,y0=nf>1?-ext:-vis,y1=ext,m=30;
   // the view is turned by VIEW degrees so a single follower points sideways (wider than tall)
   const vr=VIEW*PI/180,vc=Math.cos(vr),vs=Math.sin(vr),VX=(x,y)=>[x*vc-y*vs,x*vs+y*vc];
   const cs=[[x0,y0],[x1,y0],[x0,y1],[x1,y1]].map(([x,y])=>VX(x,y));
@@ -354,8 +429,8 @@ function biarc(P0,T0,P1,T1){
 // one chain ('p' pitch, 'i' inner wall, 'o' outer wall), per phase: lines/arcs plus pitch point and tangent at each end
 function segPrims(w){
   return R.segs.map(sg=>{
-    const L=LAWS[sg.law],a=sg.p1-sg.p0,b=a*PI/180,out=[];
-    const g=x=>{const y=L.f(x);return camPt(sg.p0+x*a,st.c+sg.s0+sg.h*y[0],sg.h/b*y[1])};
+    const a=sg.p1-sg.p0,b=a*PI/180,out=[];
+    const g=x=>{const y=sg.f(x);return camPt(sg.p0+x*a,st.c+sg.s0+sg.h*y[0],sg.h/b*y[1])};
     const ev=x=>g(x)[w],tg=x=>nrm(sub(ev(x+1e-6),ev(x-1e-6)));
     if(Math.abs(sg.h)<1e-12&&a<359.9){const A=ev(0);out.push({t:'arc',C:[0,0],r:Math.hypot(...A),A,B:ev(1),ccw:crs(A,tg(0))>0})}
     else{let n=Math.max(6,Math.ceil(a/3));if(sg.law==='par'&&n%2)n++;
@@ -428,18 +503,177 @@ function toDXF(){
 const xmsg=(t,ok)=>{$('xmsg').innerHTML=`<span class="${ok?'st-ok':'st-bad'}">${esc(t)}</span>`};
 const save=(text,name,type)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)};
 const fname=()=>`cam-groove_D${$('cD').value}_e${$('e').value}_roller${$('rD').value}`.replace(/\//g,'-').replace(/[^\w.-]+/g,'_');
-$('dxf').onclick=()=>{if(exportErr.length)return;save(toDXF(),fname()+'.dxf','application/dxf');xmsg('DXF saved (units: inches)',true)};
+$('dxf').onclick=()=>{if(exportErr.length)return;let t;try{t=toDXF()}catch(err){xmsg('Export failed: '+err.message,false);return}save(t,fname()+'.dxf','application/dxf');xmsg('DXF saved (units: inches)',true)};
+
+/* ---------- optimizer ----------
+   Held fixed in every mode: the cam OD (the Cam OD field above; if blank, its current auto value), the roller,
+   and the shape of the phase table (durations, laws, blends and the ratios between the Δs values).
+   Limits: rim ≥ t always; peak |α| ≤ the limit unless α itself is the objective.
+   Base radius c is solved in every mode but needs no search of its own: for any trial (lift, e) it is the
+   largest c that keeps the rim, because tan α = (s′ − e)/(s + c) only shrinks as c grows, and a larger c
+   flattens the pitch curve. So a trial is fixed by lift H and offset e alone.
+   - Max lift, e fixed: every limit tightens as H grows, so bisect on H.
+   - Max lift, e free: bisect on H; a trial H passes if some offset e keeps peak |α| within the limit
+     (the e search below, stopped at the first e that passes). The final e is the one with the lowest
+     peak |α| at the solved lift, which leaves the most margin.
+   - Min peak |α|: lift held at the phase table's value. e trades α on the rise against α on the return:
+     a coarse scan over e, then golden-section search around the best point.
+   Each trial runs compute() on a candidate design; the page state is untouched until Apply. */
+let opt=null;
+const OPT_OK=new Set(['rho','od','c','law']); // page errors the optimizer resolves itself
+// vary: solved for (highlighted in the result); lim: limits in force
+const OBJ={lift:{vary:['H','c'],lim:['t','a']},liftE:{vary:['H','e','c'],lim:['t','a']},alpha:{vary:['e','c'],lim:['t']}};
+// cam OD the optimizer works in: the Cam OD field, or its current auto value rounded up to 0.001 in
+const optOD=()=>st.od>0?st.od:R?Math.ceil(autoOD()*1000-1e-6)/1000:NaN;
+const showRoles=()=>{$('apply').title=st.od>0?'':'Also writes the auto Cam OD into the Cam OD field'};
+const optSig=()=>JSON.stringify([st.obj,st.obj==='lift'?st.e:0,st.rr,st.mode,st.N,st.ph.map(p=>[p.du,p.law,p.bl,p.h]),optOD(),st.oT,st.obj==='alpha'?0:st.amax]);
+const sRange=E=>{let s=0,lo=0,hi=0;E.ph.forEach(p=>{s+=p.h;lo=Math.min(lo,s);hi=Math.max(hi,s)});return [lo,hi]};
+// trial designs for one OD, rim, |α| limit (Infinity: none) and offset; res: samples per degree
+function solver(od,t,amax,e,res=4){
+  const Rl=od/2-t,G=c=>({c,e,rr:st.rr,mode:st.mode,unit:'rad',rpm:0,res});
+  // design E at base radius c: the first limit it breaks, if any
+  const evalAt=(E,c)=>{const r=compute(E,G(c));if(!r)return {ok:false,why:'empty program'};
+    const why=r.woMax>Rl+1e-9?'rim':r.lawBad.length?'log spiral cannot reach Δs':r.denomBad?'s + c ≤ 0':
+      r.amax>amax+1e-9?'pressure angle':!(r.minRho>st.rr*1.0001)?'pitch-curve radius (wall undercut)':!(r.wiMin>0)?'core (groove reaches the center)':'';
+    return {ok:!why,why,c,r}};
+  // largest c whose groove stays inside the rim: root of woMax(c) = Rl, approached from the inside.
+  // woMax grows with c at a slope near 1 (less with an offset), so a slope step lands close; once bracketed,
+  // false position with the Illinois fix (halve a stale end) converges in a handful of calls.
+  const cFor=E=>{let lo=1e-6-sRange(E)[0],hi=Rl;const wo=c=>{const r=compute(E,G(c));return r?r.woMax:Infinity};
+    const w0=wo(lo);if(lo>=hi||!(w0<=Rl))return null;
+    let fl=w0-Rl,gap=-fl,fh=NaN,side=0,pc=NaN,pf=NaN;
+    for(let i=0;i<60&&hi-lo>1e-10&&gap>1e-9;i++){
+      let c;if(isFinite(fh))c=lo-fl*(hi-lo)/(fh-fl);
+      else{const k=isFinite(pc)&&lo-pc>1e-12?Math.max(.05,(fl-pf)/(lo-pc)):1;c=lo-fl/k*(1-1e-7)}
+      if(!(c>lo&&c<hi))c=(lo+hi)/2;
+      const f=wo(c)-Rl;
+      if(f<=0){pc=lo;pf=fl;lo=c;fl=f;gap=-f;if(side<0)fh/=2;side=-1}
+      else{hi=c;fh=f;if(side>0)fl/=2;side=1}}
+    return lo};
+  const check=E=>{const c=cFor(E);return c===null?{ok:false,why:'rim (no base Ø fits)'}:evalAt(E,c)};
+  return {Rl,evalAt,cFor,check};
+}
+/* Lowest peak |α| over offset e for design E, each e at its largest rim-keeping c.
+   Returns {v: peak |α| (Infinity if no e passes the other limits), e, r: the check result, why}.
+   stop: return as soon as some e reaches v ≤ stop. hint: a nearby good e (from the previous lift trial);
+   searched locally first, with the full scan only if that is inconclusive. res: samples per degree. */
+function minAlpha(E,od,t,{stop=-Infinity,hint=NaN,res=4}={}){
+  const f=e=>{const r=solver(od,t,Infinity,e,res).check(E);return {v:r.ok?r.r.amax:Infinity,e,r}};
+  const EL=od/2-t-st.rr,gr=(Math.sqrt(5)-1)/2;
+  const done=b=>({...b,why:b.v<=stop?'':isFinite(b.v)?'pressure angle':b.r.why});
+  const golden=(a,b,best)=>{let x1=b-gr*(b-a),x2=a+gr*(b-a),f1=f(x1),f2=f(x2);
+    for(let i=0;i<60&&b-a>1e-6*EL&&Math.min(f1.v,f2.v)>stop;i++){
+      if(f1.v<f2.v){b=x2;x2=x1;f2=f1;x1=b-gr*(b-a);f1=f(x1)}else{a=x1;x1=x2;f1=f2;x2=a+gr*(b-a);f2=f(x2)}}
+    for(const c of [f1,f2])if(c.v<best.v)best=c;return best};
+  if(isFinite(hint)){const w=EL/8,h0=f(hint);if(h0.v<=stop)return done(h0);
+    if(isFinite(h0.v)){const a=Math.max(-EL,hint-w),b=Math.min(EL,hint+w),best=golden(a,b,h0);
+      // trust the local search unless its minimum sits on an inner edge of the bracket
+      if(best.v<=stop||((best.e-a>.02*w||a<=-EL)&&(b-best.e>.02*w||b>=EL)))return done(best)}}
+  const n=32,scan=[];
+  for(let i=0;i<=n;i++){const p=f(-EL+2*EL*i/n);if(p.v<=stop)return done(p);scan.push(p)}
+  const best=scan.reduce((a,b)=>b.v<a.v?b:a);
+  if(!isFinite(best.v))return {...best,why:scan[n/2].r.why};
+  const k=scan.indexOf(best);
+  return done(golden(scan[Math.max(0,k-1)].e,scan[Math.min(n,k+1)].e,best));
+}
+function optimize(){
+  const o=st.obj,useA=OBJ[o].lim.includes('a');
+  if($('oT').classList.contains('inv')||(useA&&($('aMax').classList.contains('inv')||!(st.amax>0&&st.amax<90))))return {err:'Fix the highlighted optimizer inputs.'};
+  if(exportErr.some(k=>!OPT_OK.has(k)))return {err:'Fix the phase table first: the cycle must close with valid durations, Δs and blends.'};
+  const eff=effective(),[s0,s1]=sRange(eff),H0=s1-s0;
+  if(H0<1e-9)return {err:'Nothing to scale: give at least one phase a Δs.'};
+  const od=optOD();if(!(od>0))return {err:'Set a Cam OD above.'};
+  if(od/2-st.oT<=st.rr)return {err:'Cam OD minus twice the rim leaves no room for the groove.'};
+  const E=h=>({...eff,ph:eff.ph.map(p=>({...p,h:p.h*h/H0}))}),out=x=>({...x,obj:o,H0,od});
+  // largest lift H that passes test(H) → {ok, why, ...}
+  const maxH=test=>{let lo=1e-6,hi=2*(od/2-st.oT),best=test(lo),top;
+    if(!best.ok)return {err:`No lift is possible: ${best.why} fails even at zero lift.`};
+    top=test(hi);if(top.ok)return {H:hi,best:top,why:'rim'};
+    for(let i=0;i<60&&hi-lo>1e-6;i++){const m=(lo+hi)/2,r=test(m);if(r.ok){lo=m;best=r}else{hi=m;top=r}}
+    return {H:lo,best,why:top.why}};
+  // searches sample 1 point per degree; the answer is re-evaluated at full resolution (Apply rechecks it too)
+  const fin=(H,e,why)=>{const r=solver(od,st.oT,Infinity,e).check(E(H));
+    return r.r?out({H,e,c:r.c,R:r.r,why}):{err:`Solution failed the full-resolution check: ${r.why}.`}};
+  if(o==='lift'){
+    const S=solver(od,st.oT,st.amax,st.e,1),m=maxH(h=>S.check(E(h)));if(m.err)return m;
+    return fin(m.H,st.e,m.why)}
+  if(o==='liftE'){
+    let hint=st.e;
+    const m=maxH(h=>{const b=minAlpha(E(h),od,st.oT,{stop:st.amax+1e-9,hint,res:1});if(isFinite(b.v))hint=b.e;
+      return {ok:b.v<=st.amax+1e-9,why:b.why}});
+    if(m.err)return m;
+    // at the solved lift, the e with the lowest peak |α| (the most margin for rounding)
+    const b=minAlpha(E(m.H),od,st.oT,{hint,res:1});
+    return fin(m.H,isFinite(b.v)?b.e:hint,m.why)}
+  // min peak |α| over the offset e, lift held
+  const b=minAlpha(eff,od,st.oT,{res:1});if(!isFinite(b.v))return {err:`No offset fits: ${b.why}.`};
+  return fin(H0,b.e,'');
+}
+/* Write a solution into the design. Rounded so the written design still meets every limit:
+   lift down to 0.001 in, e to 0.0001 in, 2c down to 0.0001 in; each is rechecked. */
+function applyOpt(){
+  if(!opt||opt.err)return;const o=opt.obj,keep=st.ph.map(p=>({h:p.h,hs:p.hs}));
+  const restore=()=>st.ph.forEach((p,i)=>Object.assign(p,keep[i]));
+  // scale the program to lift H; the last moving phase takes the rounding so a closed track stays closed
+  const scaleDs=H=>{const l=H/opt.H0,hs=keep.map((k,i)=>st.ph[i].law==='dwell'?0:Math.trunc(k.h*l*1e4)/1e4);
+    if(st.mode!=='osc'){let li=-1;hs.forEach((v,i)=>{if(v)li=i});if(li>=0){hs[li]=0;hs[li]=r4(-hs.reduce((a,b)=>a+b,0))}}
+    st.ph.forEach((p,i)=>{p.h=hs[i];p.hs=String(hs[i])})};
+  const setLen=(id,v)=>{const el=$(id);el.value=String(v);markLen(el,v);el.classList.remove('inv')};
+  const od=opt.od,e=o==='lift'?st.e:r4(opt.e);
+  for(let n=0;n<20;n++){
+    const H=o==='alpha'?opt.H:+(Math.floor(opt.H*1000)/1000-n*.001).toFixed(3);if(H<=0)break;
+    if(o==='alpha')restore();else scaleDs(H);
+    const S=solver(od,st.oT,o==='alpha'?Infinity:st.amax,e),E=effective(),c=S.cFor(E);if(c===null)continue;
+    const D=Math.floor(2*c*1e4)/1e4;if(!S.evalAt(E,D/2).ok)continue;
+    st.c=D/2;setLen('cD',D);
+    if(!(st.od>0)){st.od=od;setLen('od',od)}
+    if(o!=='lift'){st.e=e;setLen('e',e)}
+    renderRows();update();opt.sig=optSig();opt.applied=true;showOpt();return}
+  restore();opt={err:'Could not apply: rounding broke a limit.'};showOpt();
+}
+function showOpt(){
+  showRoles();
+  const el=$('omsg');$('apply').disabled=true;if(!opt){el.innerHTML='';return}
+  if(opt.err){el.innerHTML=`<span class="st-bad">${esc(opt.err)}</span>`;return}
+  const o=opt.obj,R2=opt.R,stale=opt.sig!==optSig(),V=OBJ[o].vary;
+  // solved values in accent; last column: the limit (or "min") for constrained quantities
+  const row=(k,lbl,v,u,lim='')=>`<tr${V.includes(k)||(k==='a'&&o==='alpha')?' class="cur"':''}><td>${lbl}</td><td>${v}</td><td>${u}</td><td>${lim}</td></tr>`;
+  el.innerHTML=`<table class="xt ores"${stale?' style="opacity:.45"':''}><tbody>`+
+    row('H','Lift',r4(opt.H),'in')+row('c','Base Ø 2c',r4(2*opt.c),'in')+
+    row('e','Offset e',String(r4(opt.e)).replace('-','−'),'in')+row('od','Cam OD',r4(opt.od),'in')+
+    row('a','Peak |α|',R2.amax.toFixed(1),'°',o==='alpha'?'min':`≤ ${r4(st.amax)}`)+
+    row('','Rim',r4(opt.od/2-R2.woMax),'in',`≥ ${r4(st.oT)}`)+'</tbody></table>'+
+    (stale?'<span class="st-bad">Inputs changed: solve again</span>':opt.applied?'<span class="st-ok">Applied (rounded down to safe values)</span>':
+      opt.why?`<span>Limited by ${esc(opt.why)}</span>`:'');
+  $('apply').disabled=stale||!!opt.applied;
+}
+const setObj=v=>{st.obj=v;$('oObj').value=v;$('aMax').disabled=!OBJ[v].lim.includes('a');opt=null;showOpt()};
+$('oObj').onchange=e=>setObj(e.target.value);
+$('aMax').value=st.amax;
+$('aMax').addEventListener('input',e=>{const v=angOf(e.target.value),good=isFinite(v)&&v>0&&v<90;e.target.classList.toggle('inv',!good);if(good){st.amax=v;update()}});
+$('solve').onclick=()=>{const b=$('solve');b.disabled=true;b.textContent='Solving…';$('omsg').innerHTML='';
+  setTimeout(()=>{try{opt=optimize();if(!opt.err)opt.sig=optSig()}catch(err){opt={err:'Solver failed: '+err.message}}
+    b.disabled=false;b.textContent='Solve';showOpt()},30)};
+$('apply').onclick=applyOpt;
 
 /* ---------- update ---------- */
 function update(){
   const eff=effective();R=compute(eff);
   const {A,H}=eff,okH=Math.abs(H)<1e-6;let html='';const err=[];
-  if(st.mode==='osc'){const ok=A<=360+1e-9;if(!ok)err.push('swing');html=`<span class="${ok?'st-ok':'st-bad'}">Swings 0° → ${r4(A)}° and back ${ok?'✓':'(must not exceed 360°)'}</span><span>Net Δs ${r4(H)} in</span>`}
-  else if(st.mode==='full'){const ok=Math.abs(A-360)<1e-6;if(!ok||!okH)err.push('closure');html=`<span class="${ok?'st-ok':'st-bad'}">Last phase ends at ${r4(A)}° ${ok?'✓':'(needs 360°)'}</span><span class="${okH?'st-ok':'st-bad'}">Σ Δs ${r4(H)} in ${okH?'✓':'≠ 0, track not closed'}</span>`}
-  else{const tg=360/st.N,ok=Math.abs(A-tg)<1e-6;if(!ok||!okH)err.push('closure');html=`<span class="${ok?'st-ok':'st-bad'}">Last phase ends at ${r4(A)}° ${ok?'= 360°/'+st.N+' ✓':'(needs 360°/'+st.N+' = '+r4(tg)+'°)'}</span><span class="${okH?'st-ok':'st-bad'}">Σ Δs ${r4(H)} in ${okH?'✓':'≠ 0, cycles will not join'}</span>`}
-  if(eff.bad.length){err.push('order');html+=`<span class="st-bad">End angles must increase: check ${eff.bad.map(esc).join(', ')}</span>`}
-  if(document.querySelector('#rows input.an.inv')){err.push('angle');html+='<span class="st-bad">Phase end angles must be between 0° and 360°</span>'}
-  if(document.querySelector('input.len.inv:not(:disabled)')){err.push('input');html+='<span class="st-bad">A length field is not a valid number</span>'}
+  // totals row under the phase table (closure status lives here, not in the error list)
+  const bd=(ok,t)=>ok?t:`<span class="st-bad">${t}</span>`,sg=v=>String(r4(v)).replace('-','−'),notes=[];let okA=true;
+  if(st.mode==='osc'){okA=A<=360+1e-9;if(!okA){err.push('swing');notes.push('swing over 360°')}}
+  else{const tg=target();okA=Math.abs(A-tg)<1e-6;if(!okA||!okH)err.push('closure');
+    if(!okA)notes.push(`needs ${r4(tg)}°`);if(!okH)notes.push(st.mode==='rep'?'Δs ≠ 0: cycles won’t join':'Δs ≠ 0: track open')}
+  $('totA').innerHTML=bd(okA,sg(A)+'°');$('totH').innerHTML=bd(st.mode==='osc'||okH,sg(H));
+  $('totH').title=st.mode==='osc'?'Net Δs':'Must be 0 for the track to close';
+  $('totN').innerHTML=notes.length?`<span class="st-bad">${notes.join(' · ')}</span>`:'';
+  {let acc=0;$('rows').querySelectorAll('tr[data-i]').forEach((tr,i)=>{const p=st.ph[i],ok=p.du>1e-9;tr.querySelector('.st0').textContent=r4(acc)+'°';if(ok)acc+=p.du;tr.querySelector('.ends').textContent=ok?r4(acc)+'°':'—'})}
+  if(eff.bad.length){err.push('angle');html+=`<span class="st-bad">Duration must be an angle > 0° (e.g. 45, 360/7): check ${eff.bad.map(esc).join(', ')}</span>`}
+  if(document.querySelector('#rows input.bl.inv:not(:disabled)')){err.push('blend');html+='<span class="st-bad">Blend must be a number of degrees ≥ 0</span>'}
+  if(eff.blBad.length){err.push('blend');html+=`<span class="st-bad">Blend is more than half the phase: ${eff.blBad.map(esc).join(', ')}</span>`}
+  if(R&&R.lawBad.length){err.push('law');html+=`<span class="st-bad">No log spiral reaches the requested Δs: check ${R.lawBad.map(esc).join(', ')}</span>`}
+  if(document.querySelector('input.len.inv:not(:disabled):not(.opt)')){err.push('input');html+='<span class="st-bad">A length field is not a valid number</span>'}
   if(R&&R.minS< -1e-9){err.push('s');html+=`<span class="st-bad">s drops to ${fmt(R.minS)} in; s must stay ≥ 0</span>`}
   if(R&&R.denomBad){err.push('c');html+='<span class="st-bad">s + c ≤ 0 somewhere: increase c</span>'}
   if(R&&!R.denomBad){const ok=R.minRho>st.rr*1.0001;if(!ok)err.push('rho');
@@ -462,10 +696,11 @@ function update(){
   $('sizes').innerHTML=sz;
   exportErr=err;$('dxf').disabled=!!err.length;
   $('xmsg').innerHTML=err.length?'<span class="st-bad">Fix the errors above to enable export</span>':'';
+  showOpt();
   $('scrub').max=R?R.tot:360;
   drawAll();buildAnim();if(R){psi=Math.min(psi,R.tot);setPsi(psi)}
 }
-renderRows();$('N').value=st.N;setMode(st.mode);setPlay(playing);requestAnimationFrame(tick);
+renderRows();$('N').value=st.N;setObj(st.obj);setMode(st.mode);setPlay(playing);requestAnimationFrame(tick);
 }
 </script>
 </body>
